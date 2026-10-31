@@ -1,0 +1,174 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../core/models/entities.dart';
+import '../../core/ui/widgets.dart';
+import '../common/data_providers.dart';
+import '../terminal/session_registry.dart';
+
+/// 会话标签页：记录全部 SSH 会话（连接中/已连接/失败/已断开），点按返回终端。
+class SessionsView extends ConsumerWidget {
+  const SessionsView({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sessions = ref.watch(sessionRegistryProvider);
+    final profiles = ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
+    return Scaffold(
+      body: sessions.isEmpty
+          ? const EzEmptyState(
+              icon: LucideIcons.terminal,
+              title: '暂无会话',
+              message: '连接服务器后，会话将记录在此，点按即可返回终端',
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(
+                  EizhuTokens.spaceMd, 4, EizhuTokens.spaceMd, 88),
+              itemCount: sessions.length,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(height: EizhuTokens.spaceXs),
+              itemBuilder: (context, index) {
+                final session = sessions[index];
+                final profile =
+                    profiles.where((x) => x.id == session.profileId).firstOrNull;
+                return EzPanel(
+                  padding: EdgeInsets.zero,
+                  child: EzListRow(
+                    icon: LucideIcons.terminal,
+                    title: _displayName(profile, session.profileId),
+                    subtitle: profile == null
+                        ? null
+                        : '${profile.username}@${profile.host}:${profile.port}',
+                    subtitleMono: true,
+                    trailing: _SessionStatusPill(session.status),
+                    onTap: () => context.go('/terminal/${session.profileId}'),
+                    onLongPress: () =>
+                        _openActions(context, ref, session, profile),
+                    borderRadius: const BorderRadius.all(
+                        Radius.circular(EizhuTokens.radiusLg)),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  static String _displayName(ProfileEntity? profile, String fallback) {
+    if (profile == null) return fallback;
+    return profile.name.isEmpty ? profile.host : profile.name;
+  }
+
+  /// 长按会话卡：操作菜单（返回 / 重连 / 断开并移除）。
+  void _openActions(
+    BuildContext context,
+    WidgetRef ref,
+    ActiveSession session,
+    ProfileEntity? profile,
+  ) {
+    ezShowSheet<void>(
+      context: context,
+      title: _displayName(profile, session.profileId),
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          EizhuTokens.spaceLg,
+          EizhuTokens.spaceXs,
+          EizhuTokens.spaceLg,
+          EizhuTokens.spaceLg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _sheetAction(
+              sheetContext,
+              icon: LucideIcons.terminal,
+              label: '返回会话',
+              onTap: () {
+                Navigator.pop(sheetContext);
+                context.go('/terminal/${session.profileId}');
+              },
+            ),
+            _sheetAction(
+              sheetContext,
+              icon: LucideIcons.rotateCcw,
+              label: '重新连接',
+              onTap: () {
+                Navigator.pop(sheetContext);
+                ref
+                    .read(sessionRegistryProvider.notifier)
+                    .reconnect(session.profileId);
+              },
+            ),
+            _sheetAction(
+              sheetContext,
+              icon: LucideIcons.unplug,
+              label: '断开并移除',
+              danger: true,
+              onTap: () {
+                Navigator.pop(sheetContext);
+                ref
+                    .read(sessionRegistryProvider.notifier)
+                    .close(session.profileId);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sheetAction(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool danger = false,
+  }) {
+    final ext = EizhuExt.of(context);
+    final color = danger ? ext.red : EizhuPalette.of(context).fg;
+    return InkWell(
+      borderRadius: BorderRadius.circular(EizhuTokens.radiusMd),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: EizhuTokens.spaceSm,
+          vertical: 14,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: EizhuTokens.spaceMd),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionStatusPill extends StatelessWidget {
+  final SshSessionStatus status;
+
+  const _SessionStatusPill(this.status);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EizhuPalette.of(context);
+    final (label, color) = switch (status) {
+      SshSessionStatus.connecting => ('连接中', p.accent),
+      SshSessionStatus.connected => ('已连接', p.green),
+      SshSessionStatus.failed => ('连接失败', p.red),
+      SshSessionStatus.closed => ('已断开', p.fg4),
+    };
+    return EzStatusPill(label, color: color);
+  }
+}
