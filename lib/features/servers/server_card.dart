@@ -87,7 +87,7 @@ class ServerCard extends ConsumerWidget {
         ),
         title: profile.name,
         subtitle:
-            'ssh, ${profile.username}, ${profile.host}${profile.port == 22 ? '' : ':${profile.port}'}',
+            'ssh ${profile.username}@${profile.host}${profile.port == 22 ? '' : ':${profile.port}'}',
         subtitleMono: true,
         onTap: () => context.go('/terminal/${profile.id}'),
         onLongPress: () => _openActions(context, ref),
