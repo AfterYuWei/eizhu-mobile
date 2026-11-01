@@ -86,7 +86,8 @@ abstract final class EizhuTheme {
         selectionHandleColor: cs.tertiary,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: p.chrome,
+        // 标题直接落在页面底色上，不再单独铺一层 chrome 白条。
+        backgroundColor: Colors.transparent,
         surfaceTintColor: const Color(0x00000000),
         elevation: 0,
         scrolledUnderElevation: 0,

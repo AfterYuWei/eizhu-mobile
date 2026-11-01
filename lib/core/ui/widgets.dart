@@ -217,9 +217,9 @@ class EzListRow extends StatelessWidget {
     super.key,
     this.icon,
     this.iconColor,
-    this.iconBg,
     this.leading,
     required this.title,
+    this.titleColor,
     this.subtitle,
     this.subtitleMono = false,
     this.trailing,
@@ -232,9 +232,11 @@ class EzListRow extends StatelessWidget {
 
   final IconData? icon;
   final Color? iconColor;
-  final Color? iconBg;
   final Widget? leading;
   final String title;
+
+  /// 标题颜色（默认前景色；危险行可传语义红）。
+  final Color? titleColor;
   final String? subtitle;
   final bool subtitleMono;
   final Widget? trailing;
@@ -266,14 +268,8 @@ class EzListRow extends StatelessWidget {
               leading!,
               const SizedBox(width: EizhuTokens.spaceSm),
             ] else if (icon != null) ...[
-              Container(
+              SizedBox(
                 width: EizhuTokens.iconBox,
-                height: EizhuTokens.iconBox,
-                decoration: BoxDecoration(
-                  color: iconBg ?? p.active,
-                  borderRadius: BorderRadius.circular(EizhuTokens.radiusMd),
-                ),
-                alignment: Alignment.center,
                 child: Icon(
                   icon,
                   size: EizhuTokens.iconSize,
@@ -294,7 +290,7 @@ class EzListRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: large ? 16 : 15,
                       fontWeight: large ? FontWeight.w600 : FontWeight.w500,
-                      color: p.fg,
+                      color: titleColor ?? p.fg,
                     ),
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[

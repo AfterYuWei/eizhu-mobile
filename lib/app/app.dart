@@ -2,23 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/settings/app_settings.dart';
 import '../core/ui/tokens.dart';
 import '../core/ui/theme.dart';
 import 'router.dart';
 
-/// 应用根：Geist 风格双主题（跟随系统深浅色），与桌面端设计语言统一。
+/// 应用根：Geist 风格双主题（主题模式由设置页切换并持久化），与桌面端设计语言统一。
 class EizhuApp extends ConsumerWidget {
   const EizhuApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    final themeMode = ref.watch(appSettingsProvider).themeMode;
     return MaterialApp.router(
       title: 'Eizhu',
       debugShowCheckedModeBanner: false,
       theme: EizhuTheme.light(),
       darkTheme: EizhuTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
         // 系统栏配色随主题（原生 edge-to-edge 由 MainActivity 开启，

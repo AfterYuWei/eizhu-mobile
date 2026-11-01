@@ -26,17 +26,14 @@ class GroupCard extends StatelessWidget {
       radius: EizhuTokens.radiusXl,
       child: EzListRow(
         large: true,
-        leading: Container(
+        leading: SizedBox(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            color: pal.elevated,
-            borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
+          child: Center(
+            child: group.icon.isEmpty
+                ? Icon(LucideIcons.folder, size: 20, color: pal.fg3)
+                : serverIcon(group.icon, size: 22, color: pal.fg3),
           ),
-          alignment: Alignment.center,
-          child: group.icon.isEmpty
-              ? Icon(LucideIcons.folder, size: 20, color: pal.fg3)
-              : serverIcon(group.icon, size: 22, color: pal.fg3),
         ),
         title: group.name,
         subtitle: hostCount == 0 ? '无服务器' : '$hostCount 台服务器',
@@ -71,18 +68,15 @@ class ServerCard extends ConsumerWidget {
       child: EzListRow(
         large: true,
         showChevron: false,
-        leading: Container(
+        leading: SizedBox(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            color: pal.elevated,
-            borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
-          ),
-          alignment: Alignment.center,
-          child: serverIcon(
-            profile.icon ?? group?.icon,
-            size: 22,
-            color: pal.fg3,
+          child: Center(
+            child: serverIcon(
+              profile.icon ?? group?.icon,
+              size: 22,
+              color: pal.fg3,
+            ),
           ),
         ),
         title: profile.name,

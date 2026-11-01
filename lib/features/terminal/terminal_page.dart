@@ -11,6 +11,7 @@ import 'package:xterm/src/ui/render.dart';
 import 'package:xterm/ui.dart';
 
 import '../../core/models/entities.dart';
+import '../../core/settings/app_settings.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import 'session_registry.dart';
@@ -94,10 +95,12 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
 
   /// 终端字体样式：单元格度量（TerminalCellSize.measure）与视图共用同一
   /// 份，保证页面估算的行列与 xterm 内部 resize 完全一致。
-  static const TerminalStyle _terminalStyle = TerminalStyle(
-    fontSize: 13.5,
-    fontFamily: EizhuTokens.mono,
-  );
+  /// 字号来自设置页（appSettingsProvider），变更后本 getter 在 build 中重新
+  /// 求值，度量与视图同步换新、当前会话无需重连。
+  TerminalStyle get _terminalStyle => TerminalStyle(
+        fontSize: ref.watch(appSettingsProvider).terminalFontSize,
+        fontFamily: EizhuTokens.mono,
+      );
 
   // TEMP-DEBUG: --dart-define=EIZHU_DEBUG_SELECT=true 时，长按空白改为全选，
   // 便于 adb 合成手势驱动选区测试。
