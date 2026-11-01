@@ -28,6 +28,7 @@ class GroupDetailPage extends ConsumerWidget {
       appBar: AppBar(title: Text(group.name)),
       floatingActionButtonLocation: const EzDockFabLocation(),
       floatingActionButton: FloatingActionButton(
+        heroTag: 'fab-group-detail',
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => ProfileEditPage(

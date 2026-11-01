@@ -121,6 +121,9 @@ class _ServersViewState extends ConsumerState<ServersView> {
         return Scaffold(
           floatingActionButtonLocation: const EzDockFabLocation(),
           floatingActionButton: FloatingActionButton(
+            // heroTag 必填唯一：home 的 PageView 经 KeepAlive 同时挂载多个
+            // 带 FAB 的页面，默认 tag 同 subtree 撞车（Hero 冲突异常）。
+            heroTag: 'fab-servers',
             onPressed: () => _openEditor(context, null, groups),
             tooltip: '新服务器',
             child: const Icon(LucideIcons.plus),

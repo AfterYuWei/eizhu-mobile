@@ -17,6 +17,7 @@ class VaultsView extends ConsumerWidget {
     return Scaffold(
       floatingActionButtonLocation: const EzDockFabLocation(),
       floatingActionButton: FloatingActionButton(
+        heroTag: 'fab-vaults', // 唯一 tag，避免 KeepAlive 页面间 Hero 冲突
         onPressed: () => _edit(context, emptyVault),
         tooltip: '新凭据',
         child: const Icon(LucideIcons.plus),

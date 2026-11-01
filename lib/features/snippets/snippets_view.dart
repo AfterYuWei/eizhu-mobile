@@ -18,6 +18,7 @@ class SnippetsView extends ConsumerWidget {
       appBar: AppBar(title: const Text('片段')),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: FloatingActionButton(
+        heroTag: 'fab-snippets',
         onPressed: () => _edit(context, ref, emptySnippet),
         tooltip: '新片段',
         child: const Icon(LucideIcons.plus),
