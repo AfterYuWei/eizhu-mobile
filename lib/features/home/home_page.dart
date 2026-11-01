@@ -27,7 +27,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   final TextEditingController _searchController = TextEditingController();
   bool _searching = false;
 
-  static const _titles = ['服务器', '凭据', '会话', '设置'];
+  static const _titles = ['服务器', '会话', '凭据', '设置'];
   static const _switchDuration = Duration(milliseconds: 280);
 
   @override
@@ -121,8 +121,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         },
         children: [
           _KeepAlive(child: ServersView(search: _serverSearch)),
-          const _KeepAlive(child: VaultsView()),
           const _KeepAlive(child: SessionsView()),
+          const _KeepAlive(child: VaultsView()),
           const _KeepAlive(child: SettingsView()),
         ],
       ),
@@ -131,8 +131,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         onTap: _goTo,
         items: const [
           EzNavItem(icon: LucideIcons.server, label: '服务器'),
-          EzNavItem(icon: LucideIcons.keyRound, label: '凭据'),
           EzNavItem(icon: LucideIcons.terminal, label: '会话'),
+          EzNavItem(icon: LucideIcons.keyRound, label: '凭据'),
           EzNavItem(icon: LucideIcons.settings, label: '设置'),
         ],
       ),
