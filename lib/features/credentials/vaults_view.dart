@@ -37,13 +37,11 @@ class VaultsView extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final v = vaults[index];
                 final bool isKey = v.type == VaultType.privateKey;
-                final ext = EizhuExt.of(context);
                 return EzPanel(
                   padding: EdgeInsets.zero,
                   child: EzListRow(
-                    icon: isKey ? LucideIcons.folderGit2 : LucideIcons.lock,
-                    iconColor: isKey ? ext.violet : null,
-                    iconBg: isKey ? ext.violetSoft : null,
+                    // 图标随类型区分（私钥=keyRound 与凭据 tab/空态一致），统一样式默认灰。
+                    icon: isKey ? LucideIcons.keyRound : LucideIcons.lock,
                     title: v.name,
                     subtitle: isKey ? '私钥${v.remark.isEmpty ? '' : ' · ${v.remark}'}' : '密码',
                     onTap: () => _edit(context, v),
