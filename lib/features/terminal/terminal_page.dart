@@ -14,6 +14,7 @@ import '../../core/models/entities.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import 'session_registry.dart';
+import 'terminal_cell_size.dart';
 
 /// 终端深色主题（深色模式）：墨色画布，ANSI 色取自设计令牌语义色。
 const _terminalThemeDark = TerminalTheme(
@@ -89,10 +90,14 @@ class TerminalPage extends ConsumerStatefulWidget {
 }
 
 class _TerminalPageState extends ConsumerState<TerminalPage> {
-  // 依据布局估算行列数（JetBrains Mono 13.5 号，单元格约 8.1x18.5px）。
-  static const double _cellWidth = 8.1;
-  static const double _cellHeight = 18.5;
   static const double _handleHitSize = 36;
+
+  /// 终端字体样式：单元格度量（TerminalCellSize.measure）与视图共用同一
+  /// 份，保证页面估算的行列与 xterm 内部 resize 完全一致。
+  static const TerminalStyle _terminalStyle = TerminalStyle(
+    fontSize: 13.5,
+    fontFamily: EizhuTokens.mono,
+  );
 
   // TEMP-DEBUG: --dart-define=EIZHU_DEBUG_SELECT=true 时，长按空白改为全选，
   // 便于 adb 合成手势驱动选区测试。
@@ -131,11 +136,6 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   /// 正文扩展拖拽的基准点（RenderTerminal 局部坐标）。
   Offset? _regionPressLocal;
 
-  /// 缓冲区幻影行调和（见 _reconcileBuffer）：已处理的终端与次数。
-  Terminal? _reconciledFor;
-  int _reconcileCount = 0;
-  Timer? _reconcileTimer;
-
   /// 手柄拖拽握点补偿：按下时指针相对手柄尖端的偏移
   /// （液滴悬在选区行下方，直接用指针位置会映射到下方行）。
   Offset _handleGrabOffset = Offset.zero;
@@ -170,65 +170,11 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       if (!mounted) return;
       unawaited(
           ref.read(sessionRegistryProvider.notifier).open(widget.profileId));
-      // 首帧字体度量就绪前 xterm 可能按临时单元格度量多填充一行缓冲
-      // （幻影回滚），stick-to-bottom 会据此过滚动、把首行顶出视口
-      // （见 _reconcileBuffer）。挂载后头几秒轮询检测，一旦出现即调和。
-      _reconcileTimer = Timer.periodic(const Duration(milliseconds: 700), (t) {
-        if (!mounted || t.tick > 14) {
-          t.cancel();
-          return;
-        }
-        _reconcileBuffer();
-      });
     });
-  }
-
-  /// 消除缓冲区的幻影回滚行：首帧回退字体度量会让 xterm 对视口的
-  /// 行列估算偏差一格，宽度变化触发 reflow 后缓冲区比视口多出空行，
-  /// maxScrollExtent 随之 > 0，stick-to-bottom 永久过滚动裁掉首行。
-  /// 检测到「缓冲区比视口多 ≤2 行、且多出的行与屏幕内容末尾之后全为
-  /// 空」时，用一次收缩-复位 resize pop 掉底部空行（等价于视口收缩-
-  /// 展开的调和，光标随 _cursorY++ 锚定原行）；真实回滚不满足条件，
-  /// 不受影响。每个终端只做一次。
-  void _reconcileBuffer() {
-    final rt = _findRenderTerminal();
-    final terminal = ref
-        .read(sessionRegistryProvider.notifier)
-        .get(widget.profileId)
-        ?.terminal;
-    if (rt == null || terminal == null) return;
-    if (_reconciledFor != terminal) {
-      _reconciledFor = terminal;
-      _reconcileCount = 0;
-    }
-    if (_reconcileCount >= 3) return;
-    final buffer = terminal.buffer;
-    final lines = buffer.lines;
-    final excess = lines.length - buffer.viewHeight;
-    if (excess <= 0 || excess > 2) return;
-    // 屏幕内容（最后一个非空行）必须留有余量地在一屏内，超出的尾部行
-    // 才可能是字体竞态留下的空填充；真实回滚时内容贴近屏底，不满足。
-    var lastNonEmpty = -1;
-    for (var i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].getText().trim().isNotEmpty) {
-        lastNonEmpty = i;
-        break;
-      }
-    }
-    if (lastNonEmpty < 0 || lastNonEmpty >= buffer.viewHeight - 4) return;
-    _reconcileCount++;
-    final cols = buffer.viewWidth;
-    final rows = buffer.viewHeight;
-    terminal.resize(cols, rows - 1);
-    terminal.resize(cols, rows);
-    // Terminal.resize 不通知渲染对象，手动触发重排让 stick-to-bottom
-    // 的滚动修正（correctBy）在新 maxScrollExtent 下执行，回到顶部对齐。
-    rt.markNeedsLayout();
   }
 
   @override
   void dispose() {
-    _reconcileTimer?.cancel();
     _longPressWatch?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -602,11 +548,21 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     // 可经 AppBar「重新连接」重拨）。
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 依据布局估算行列数（单元格常数见 _cellWidth/_cellHeight）。
+        // 行列估算用与 xterm 内部一致的精确度量（字体已在 main() 预载，
+        // 首帧即真值，不再依赖手填常数）。
+        final cell = TerminalCellSize.measure(
+            _terminalStyle, MediaQuery.textScalerOf(context));
         final cols =
-            (constraints.maxWidth / _cellWidth).floor().clamp(40, 300);
+            (constraints.maxWidth / cell.width).floor().clamp(40, 300);
         final rows =
-            (constraints.maxHeight / _cellHeight).floor().clamp(10, 200);
+            (constraints.maxHeight / cell.height).floor().clamp(10, 200);
+        // 视口高度取整为行高整数倍：xterm 的 stick-to-bottom 按
+        // 「行数×行高 − 视口高」做像素级钉底，非整行高度会让钉底位置
+        // 带残差、首行被裁掉一截；把 < 一行高的残差挪到容器底部由背景
+        // 色吸收，maxScrollExtent 即恒为整行倍数（对齐 xterm.js 的整数
+        // 行滚动几何）。
+        final leftover =
+            math.max(constraints.maxHeight - rows * cell.height, 0.0);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           _handleResize(cols, rows);
@@ -629,6 +585,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
               Positioned.fill(
                 child: Container(
                   color: terminalTheme.background,
+                  padding: EdgeInsets.only(bottom: leftover),
                   child: TerminalView(
                     terminal,
                     key: ObjectKey(terminal),
@@ -637,10 +594,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                     scrollController: _scrollController,
                     // 默认不弹键盘：点按抬起时由 _onPointerUp 打开。
                     hardwareKeyboardOnly: false,
-                    textStyle: const TerminalStyle(
-                      fontSize: 13.5,
-                      fontFamily: EizhuTokens.mono,
-                    ),
+                    textStyle: _terminalStyle,
                     theme: terminalTheme,
                   ),
                 ),
