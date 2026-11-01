@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../api/errors.dart';
@@ -87,10 +88,12 @@ class SyncEngine {
   Future<void> _safeWake() async {
     try {
       await wake();
-    } on SyncBlockedException {
+    } on SyncBlockedException catch (e) {
       // 阻塞类故障等待用户处理，不反复重试。
-    } catch (_) {
+      debugPrint('[sync] 同步阻塞: ${e.code} ${e.message}');
+    } catch (e) {
       // 网络等暂时性错误：下个周期再试。
+      debugPrint('[sync] 周期同步失败（下个周期重试）: $e');
     }
   }
 
@@ -144,13 +147,13 @@ class SyncEngine {
       final ack = await api.requestResult(frozen.requestId);
       if (ack != null) {
         _validateAck(frozen, ack);
-        await _commitAck(frozen, ack);
+        await _commitAck(frozen, ack, dek: dek, userId: userId);
         return true;
       }
       // 404 REQUEST_NOT_FOUND：服务端未收到，逐字节重发冻结正文。
       final resent = await api.push(body);
       _validateAck(frozen, resent);
-      await _commitAck(frozen, resent);
+      await _commitAck(frozen, resent, dek: dek, userId: userId);
       return true;
     } on ApiError catch (e) {
       if (e.code == 'REQUEST_REUSED') {
@@ -313,7 +316,16 @@ class SyncEngine {
     }
 
     // rebase：本地排队内容与远端一致 → 清 outbox，不制造冲突。
-    if (row.portableJson != 'null') {
+    if (row.portableJson == 'null') {
+      // 远端删除 vs 本机排队删除：结果一致（幂等），清掉本机墓碑即可。
+      // （墓碑 portableJson 恒为 'null'，无法走内容比对，需单独处理。）
+      await (db.delete(db.syncOutboxRows)
+            ..where((t) =>
+                t.itemType.equals(identityType.wire) &
+                t.itemId.equals(identityId) &
+                t.portableJson.equals('null')))
+          .go();
+    } else {
       final queued = await (db.select(db.syncOutboxRows)
             ..where((t) => t.itemType.equals(identityType.wire) & t.itemId.equals(identityId)))
           .get();
@@ -443,7 +455,7 @@ class SyncEngine {
       final row = await _loadFrozen();
       if (row != null) {
         _validateAck(row, ack);
-        await _commitAck(row, ack);
+        await _commitAck(row, ack, dek: dek, userId: userId);
       }
     } on ApiError catch (e) {
       final row = await _loadFrozen();
@@ -453,6 +465,7 @@ class SyncEngine {
           e.code == 'INVALID_BATCH' ||
           e.code == 'INVALID_CIPHERTEXT') {
         if (row != null) await _thaw(row);
+        debugPrint('[sync] 推送被拒 ${e.code}，冲突在下次 pull 后比对产出');
         // 冲突在下次 pull 后以内容比较产出。
         return;
       }
@@ -460,6 +473,7 @@ class SyncEngine {
         return; // 提交结果未知：保留冻结请求，下次按 requestId 查询。
       }
       if (row != null) await _thaw(row);
+      debugPrint('[sync] 推送永久失败: ${e.code}');
       rethrow;
     }
   }
@@ -507,10 +521,33 @@ class SyncEngine {
     }
   }
 
-  Future<void> _commitAck(SyncFrozenRow frozen, PushAck ack) async {
+  Future<void> _commitAck(
+    SyncFrozenRow frozen,
+    PushAck ack, {
+    required List<int> dek,
+    required int userId,
+  }) async {
     await db.transaction(() async {
       for (final item in ack.items) {
-        // shadow 更新（epoch 用 ack 值）。
+        // shadow 更新（epoch 用 ack 值）。明文一并回写：墓碑即 'null'，
+        // 保存条目解出本次提交的 portable JSON——否则 shadow 内容停在
+        // 旧版本，同版本回声 pull 会在内容比对中被误判为协议阻塞。
+        final String portableJson;
+        if (item.deleted) {
+          portableJson = 'null';
+        } else {
+          final plain = await ItemCipher.open(
+            dek: dek,
+            userId: userId,
+            itemType: item.itemType,
+            itemId: item.itemId,
+            revision: item.revision,
+            epoch: ack.epoch,
+            deleted: false,
+            payload: item.payload,
+          );
+          portableJson = utf8Text(plain);
+        }
         await (db.update(db.syncShadowRows)
               ..where((t) => t.itemType.equals(item.itemType.wire) & t.itemId.equals(item.itemId)))
             .write(
@@ -518,6 +555,7 @@ class SyncEngine {
             revision: Value(item.revision),
             epoch: Value(ack.epoch),
             deleted: Value(item.deleted),
+            portableJson: Value(portableJson),
           ),
         );
         // 清 outbox：该身份 revision <= 提交值。

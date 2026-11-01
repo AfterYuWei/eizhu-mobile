@@ -98,6 +98,15 @@ void main() {
       expect(await sessionStore.accessToken(), fake.validAccess);
     });
 
+    test('拦截器：空 body 401（服务器对过期 token 的实际行为）也刷新重试', () async {
+      await auth.login(email: fake.email, masterPassword: fake.password);
+      fake.invalidateAccess();
+      fake.emptyBody401 = true;
+      final me = await accountApi.me();
+      expect(me['id'], fake.userId);
+      expect(await sessionStore.accessToken(), fake.validAccess);
+    });
+
     test('刷新失败：不重试，向上抛 401', () async {
       await auth.login(email: fake.email, masterPassword: fake.password);
       fake.invalidateAccess();
@@ -156,6 +165,10 @@ class FakeAdmin {
   String? validRefresh;
   String? validAccess;
   bool tamperEnvelope = false;
+
+  /// true 时 401 返回空 body（模拟 Spring Security 资源服务器的真实行为：
+  /// 仅 www-authenticate 头，无 JSON code 字段）。
+  bool emptyBody401 = false;
   Map<String, dynamic>? registeredKeys;
 
   Future<void> prepare() async {
@@ -242,6 +255,11 @@ class FakeAdmin {
         await json(200, _tokens(access, refresh));
       case 'GET /api/auth/me':
         if (validAccess == null || req.headers.value('authorization') != 'Bearer $validAccess') {
+          if (emptyBody401) {
+            req.response.statusCode = 401;
+            await req.response.close();
+            return;
+          }
           await json(401, {'code': 'UNAUTHENTICATED', 'message': 'no'});
           return;
         }

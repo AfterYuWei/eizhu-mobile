@@ -9,7 +9,11 @@ const String apiBaseUrl = 'https://eizhu.yuweinfo.com';
 /// 不做认证重试的请求标记（如 /push：401 后须按 requestId 查询结果而非盲目重发）。
 const String kNoAuthRetry = 'no_auth_retry';
 
-/// 鉴权拦截器：注入 Bearer；401 UNAUTHENTICATED 时单飞刷新并重试一次。
+/// 鉴权拦截器：注入 Bearer；受保护路径收到 401 时单飞刷新并重试一次。
+///
+/// 注意不能以响应体 code 判定：服务器（Spring Security 资源服务器）对
+/// 无效/过期 token 返回**空 body 401**（仅 www-authenticate 头），body 无
+/// UNAUTHENTICATED 可解析；漏判会导致刷新永不触发、应用僵死在登录态。
 ///
 /// 客户端全局 `validateStatus < 600`，因此非 2xx 走 [onResponse] 而非 onError；
 /// 网络层异常（断连等）在 onError 中直接放行，由调用方按网络错误处理。
@@ -45,8 +49,7 @@ class AuthInterceptor extends Interceptor {
   void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) async {
     final options = response.requestOptions;
     final isProtected = !_publicPaths.contains(options.path);
-    final authError = response.statusCode == 401 &&
-        ApiError.fromStatus(401, response.data).code == 'UNAUTHENTICATED';
+    final authError = response.statusCode == 401;
     final alreadyRetried = options.extra['__auth_retried'] == true;
     final noRetry = options.extra[kNoAuthRetry] == true;
 
