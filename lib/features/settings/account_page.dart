@@ -3,7 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/session.dart';
 import '../../core/ui/widgets.dart';
+import '../common/data_providers.dart';
 import 'settings_rows.dart';
+
+Future<void> confirmAccountLogout(BuildContext context, WidgetRef ref) async {
+  final pending = ref.read(pendingCountProvider).value;
+  final detail = switch (pending) {
+    null => '如有未上传修改，退出后会丢失。',
+    > 0 => '还有 $pending 条修改未上传，退出后会丢失。',
+    _ => '',
+  };
+  final confirmed = await ezConfirmDialog(
+    context,
+    title: '退出登录',
+    message: '将清除本机的同步数据和凭据。$detail',
+    confirmLabel: '退出',
+    danger: true,
+  );
+  if (confirmed && context.mounted) {
+    await ref.read(sessionControllerProvider.notifier).logout();
+  }
+}
 
 /// 账号二级页：账号摘要 + 退出登录。
 class AccountPage extends ConsumerWidget {
@@ -11,6 +31,7 @@ class AccountPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(pendingCountProvider);
     final session = ref.watch(sessionControllerProvider);
     final p = EizhuPalette.of(context);
 
@@ -50,18 +71,7 @@ class AccountPage extends ConsumerWidget {
               title: '退出登录',
               desc: '将清除本机所有同步数据与凭据',
               danger: true,
-              onTap: () async {
-                final confirmed = await ezConfirmDialog(
-                  context,
-                  title: '退出登录',
-                  message: '将清除本机所有同步数据与凭据，确定继续？',
-                  confirmLabel: '退出',
-                  danger: true,
-                );
-                if (confirmed && context.mounted) {
-                  await ref.read(sessionControllerProvider.notifier).logout();
-                }
-              },
+              onTap: () => confirmAccountLogout(context, ref),
             ),
           ],
         ),

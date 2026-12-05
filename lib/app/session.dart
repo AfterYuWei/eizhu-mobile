@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api/errors.dart';
@@ -68,8 +66,11 @@ class SessionController extends Notifier<SessionStatus> {
 
   Future<void> logout() async {
     // 注销即断开全部 SSH 会话（连接材料只在内存，随注册表清空）。
-    unawaited(ref.read(sessionRegistryProvider.notifier).clearAll());
     ref.read(syncCoordinatorProvider).stop();
+    await Future.wait([
+      ref.read(sessionRegistryProvider.notifier).clearAll(),
+      ref.read(syncEngineProvider).pause(),
+    ]);
     final bundle = ref.read(apiBundleProvider);
     try {
       await bundle.authService.logout();

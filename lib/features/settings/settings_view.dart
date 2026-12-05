@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/session.dart';
+import '../../app/providers.dart';
 import '../../core/settings/app_settings.dart';
+import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import 'about_page.dart';
@@ -22,38 +24,25 @@ class SettingsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionControllerProvider);
-    final pending = ref.watch(pendingCountProvider).value ?? 0;
+    final pending = ref.watch(pendingCountProvider).value;
     final conflicts = ref.watch(conflictCountProvider).value ?? 0;
+    final phase =
+        ref.watch(syncProgressProvider).value?.phase ?? SyncPhase.waiting;
+    final statusLabel = syncStatusLabel(phase, pending, conflicts);
     final settings = ref.watch(appSettingsProvider);
     final ext = EizhuExt.of(context);
 
     final rowRadius = BorderRadius.circular(EizhuTokens.radiusLg);
 
-    // 头部卡的同步状态药丸：冲突 > 待上传 > 已同步。
-    final Widget statusPill;
-    if (conflicts > 0) {
-      statusPill = EzStatusPill('冲突 $conflicts', color: ext.red);
-    } else if (pending > 0) {
-      statusPill = EzStatusPill('待上传 $pending', color: ext.yellow);
-    } else {
-      statusPill = EzStatusPill('已同步', color: ext.green);
-    }
+    final statusPill = EzStatusPill(
+      statusLabel,
+      color: phase == SyncPhase.failed || conflicts > 0
+          ? ext.red
+          : (statusLabel == '已同步' ? ext.green : ext.yellow),
+    );
 
     Future<void> push(Widget page) =>
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-
-    Future<void> logout() async {
-      final confirmed = await ezConfirmDialog(
-        context,
-        title: '退出登录',
-        message: '将清除本机所有同步数据与凭据，确定继续？',
-        confirmLabel: '退出',
-        danger: true,
-      );
-      if (confirmed && context.mounted) {
-        await ref.read(sessionControllerProvider.notifier).logout();
-      }
-    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -89,7 +78,7 @@ class SettingsView extends ConsumerWidget {
         EzListRow(
           icon: LucideIcons.refreshCw,
           title: '云同步',
-          subtitle: pending == 0 ? '已同步' : '待上传 $pending 条',
+          subtitle: statusLabel,
           borderRadius: rowRadius,
           trailing: conflicts > 0
               ? EzStatusPill('$conflicts', color: ext.red)
@@ -112,7 +101,7 @@ class SettingsView extends ConsumerWidget {
           subtitle: '将清除本机所有同步数据与凭据',
           showChevron: false,
           borderRadius: rowRadius,
-          onTap: logout,
+          onTap: () => confirmAccountLogout(context, ref),
         ),
       ],
     );

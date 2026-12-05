@@ -1,13 +1,92 @@
 package com.yuweinfo.eizhu_mobile
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.view.View
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private val exportRequestCode = 27134
+    private var exportSource: File? = null
+    private var exportResult: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eizhu/files")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "export") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                if (exportResult != null) {
+                    result.error("busy", "An export is already in progress", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val source = File(call.argument<String>("source") ?: "").canonicalFile
+                    if (!source.isFile || source.parentFile?.parentFile != cacheDir.canonicalFile ||
+                        source.parentFile?.name?.startsWith("eizhu-sftp-") != true) {
+                        result.error("source", "Invalid export source", null)
+                        return@setMethodCallHandler
+                    }
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, source.name)
+                    }
+                    exportSource = source
+                    exportResult = result
+                    startActivityForResult(intent, exportRequestCode)
+                } catch (error: Exception) {
+                    exportSource = null
+                    exportResult = null
+                    result.error("export", "Could not open the file picker", null)
+                }
+            }
+    }
+
+    @Deprecated("The document picker returns through the activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != exportRequestCode) return
+        val result = exportResult ?: return
+        val source = exportSource
+        val destination = data?.data
+        exportSource = null
+        if (resultCode != Activity.RESULT_OK || destination == null || source == null) {
+            exportResult = null
+            result.success(null)
+            return
+        }
+        Thread {
+            try {
+                source.inputStream().use { input ->
+                    val output = contentResolver.openOutputStream(destination, "w")
+                        ?: error("No output stream")
+                    output.use { input.copyTo(it) }
+                }
+                val location = runCatching { DocumentsContract.getDocumentId(destination) }
+                    .getOrNull()?.substringAfter(':')?.takeIf { it.contains('/') }
+                    ?: "系统文件 / ${source.name}"
+                runOnUiThread { exportResult = null; result.success(location) }
+            } catch (error: Exception) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, destination) }
+                runOnUiThread {
+                    exportResult = null
+                    result.error("export", "Could not save the file", null)
+                }
+            }
+        }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 原生开启 edge-to-edge。不用 Flutter 引擎的 SystemUiMode.edgeToEdge：

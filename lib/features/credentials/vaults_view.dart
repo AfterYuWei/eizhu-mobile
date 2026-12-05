@@ -6,6 +6,8 @@ import '../../core/models/entities.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import '../common/mutations.dart';
+import '../terminal/ssh_session.dart';
+import 'private_key_field.dart';
 
 /// 凭据标签页。
 class VaultsView extends ConsumerWidget {
@@ -15,12 +17,11 @@ class VaultsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final vaults = ref.watch(vaultsProvider).value ?? const <VaultEntity>[];
     return Scaffold(
-      floatingActionButtonLocation: const EzDockFabLocation(),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab-vaults', // 唯一 tag，避免 KeepAlive 页面间 Hero 冲突
         onPressed: () => _edit(context, emptyVault),
-        tooltip: '新凭据',
-        child: const Icon(LucideIcons.plus),
+        label: const Text('新凭据'),
+        icon: const Icon(LucideIcons.plus),
       ),
       body: vaults.isEmpty
           ? EzEmptyState(
@@ -104,10 +105,11 @@ class _VaultEditSheet extends ConsumerStatefulWidget {
 class _VaultEditSheetState extends ConsumerState<_VaultEditSheet> {
   late final TextEditingController _name;
   late final TextEditingController _username;
-  late final TextEditingController _secret;
+  late final TextEditingController _password;
+  late final TextEditingController _privateKey;
+  late final TextEditingController _passphrase;
   late final TextEditingController _remark;
   late VaultType _type;
-  bool _obscure = true;
   bool _busy = false;
 
   @override
@@ -117,35 +119,48 @@ class _VaultEditSheetState extends ConsumerState<_VaultEditSheet> {
     _username = TextEditingController(text: widget.vault.username);
     _remark = TextEditingController(text: widget.vault.remark);
     _type = widget.vault.type;
-    _secret = TextEditingController(text: switch (widget.vault.type) {
-      VaultType.password => widget.vault.credential?.password ?? '',
-      VaultType.privateKey => widget.vault.credential?.privateKey ?? '',
-    });
+    _password = TextEditingController(text: widget.vault.credential?.password);
+    _privateKey = TextEditingController(
+      text: widget.vault.credential?.privateKey,
+    );
+    _passphrase = TextEditingController(
+      text: widget.vault.credential?.passphrase,
+    );
   }
 
   @override
   void dispose() {
     _name.dispose();
     _username.dispose();
-    _secret.dispose();
+    _password.dispose();
+    _privateKey.dispose();
+    _passphrase.dispose();
     _remark.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final name = _name.text.trim();
-    if (name.isEmpty || _secret.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('名称和密钥内容不能为空')));
+    if (name.isEmpty ||
+        (_type == VaultType.password
+            ? _password.text.isEmpty
+            : _privateKey.text.trim().isEmpty)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('名称和凭据内容不能为空')));
       return;
     }
     setState(() => _busy = true);
     try {
+      if (_type == VaultType.privateKey) {
+        parseSshPrivateKey(_privateKey.text, _passphrase.text);
+      }
       final credential = switch (_type) {
-        VaultType.password => Credential(password: _secret.text),
+        VaultType.password => Credential(password: _password.text),
         VaultType.privateKey => Credential(
-            privateKey: _secret.text,
-            passphrase: widget.vault.credential?.passphrase,
-          ),
+          privateKey: _privateKey.text,
+          passphrase: _passphrase.text.isEmpty ? null : _passphrase.text,
+        ),
       };
       await ItemMutations.saveVault(
         ref,
@@ -157,6 +172,11 @@ class _VaultEditSheetState extends ConsumerState<_VaultEditSheet> {
         credential: credential,
       );
       if (mounted) Navigator.of(context).pop();
+    } on SshConnectException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -166,7 +186,7 @@ class _VaultEditSheetState extends ConsumerState<_VaultEditSheet> {
   Widget build(BuildContext context) {
     final bool isKey = _type == VaultType.privateKey;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(EizhuTokens.spaceLg),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -184,21 +204,31 @@ class _VaultEditSheetState extends ConsumerState<_VaultEditSheet> {
               onChanged: _busy ? null : (v) => setState(() => _type = v ?? VaultType.password),
             ),
             const SizedBox(height: EizhuTokens.spaceSm),
-            EzTextField(
-              controller: _secret,
-              label: isKey ? '私钥内容' : '密码',
-              obscure: _obscure,
-              maxLines: isKey ? 3 : 1,
-              minLines: isKey ? 3 : 1,
-              mono: isKey,
-              enabled: !_busy,
-              suffix: IconButton(
-                icon: Icon(_obscure ? LucideIcons.eyeOff : LucideIcons.eye, size: 16),
-                onPressed: () => setState(() => _obscure = !_obscure),
+            if (isKey) ...[
+              PrivateKeyField(controller: _privateKey, enabled: !_busy),
+              const SizedBox(height: EizhuTokens.spaceSm),
+              EzTextField(
+                controller: _passphrase,
+                label: '私钥口令（可选）',
+                obscure: true,
+                obscureToggle: true,
+                enabled: !_busy,
               ),
-            ),
+            ] else
+              EzTextField(
+                controller: _password,
+                label: '密码',
+                obscure: true,
+                obscureToggle: true,
+                enabled: !_busy,
+              ),
             const SizedBox(height: EizhuTokens.spaceSm),
-            EzTextField(controller: _username, label: '默认用户名', mono: true, enabled: !_busy),
+            EzTextField(
+              controller: _username,
+              label: '默认用户名',
+              mono: true,
+              enabled: !_busy,
+            ),
             const SizedBox(height: EizhuTokens.spaceSm),
             EzTextField(controller: _remark, label: '备注', enabled: !_busy),
             const SizedBox(height: EizhuTokens.spaceMd),

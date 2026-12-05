@@ -26,8 +26,7 @@ class GroupDetailPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(group.name)),
-      floatingActionButtonLocation: const EzDockFabLocation(),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab-group-detail',
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(
@@ -38,8 +37,8 @@ class GroupDetailPage extends ConsumerWidget {
             ),
           ),
         ),
-        tooltip: '新服务器',
-        child: const Icon(LucideIcons.plus),
+        label: const Text('新服务器'),
+        icon: const Icon(LucideIcons.plus),
       ),
       body: members.isEmpty && childGroups.isEmpty
           ? EzEmptyState(
@@ -59,12 +58,14 @@ class GroupDetailPage extends ConsumerWidget {
                   const EzSectionHeader('子分组'),
                   for (final child in childGroups)
                     Padding(
-                      padding:
-                          const EdgeInsets.only(bottom: EizhuTokens.spaceSm),
+                      padding: const EdgeInsets.only(
+                        bottom: EizhuTokens.spaceSm,
+                      ),
                       child: GroupCard(
                         group: child,
-                        hostCount:
-                            profiles.where((p) => p.groupId == child.id).length,
+                        hostCount: profiles
+                            .where((p) => p.groupId == child.id)
+                            .length,
                       ),
                     ),
                   const SizedBox(height: EizhuTokens.spaceMd),
@@ -73,8 +74,9 @@ class GroupDetailPage extends ConsumerWidget {
                   const EzSectionHeader('服务器'),
                   for (final profile in members)
                     Padding(
-                      padding:
-                          const EdgeInsets.only(bottom: EizhuTokens.spaceSm),
+                      padding: const EdgeInsets.only(
+                        bottom: EizhuTokens.spaceSm,
+                      ),
                       child: ServerCard(profile: profile, groups: groups),
                     ),
                 ],

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:xterm/core.dart';
 // ignore: implementation_imports — 需要渲染层的精确单元格度量与坐标换算（公开 API 未导出）
@@ -14,6 +15,7 @@ import '../../core/models/entities.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
+import 'host_key_review.dart';
 import 'session_registry.dart';
 import 'terminal_cell_size.dart';
 
@@ -83,8 +85,13 @@ TerminalTheme _terminalThemeOf(BuildContext context) =>
 /// [SessionRegistry] 所有，页面进出不销毁会话（可从「会话」页返回）。
 class TerminalPage extends ConsumerStatefulWidget {
   final String profileId;
+  final bool embedded;
 
-  const TerminalPage({super.key, required this.profileId});
+  const TerminalPage({
+    super.key,
+    required this.profileId,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<TerminalPage> createState() => _TerminalPageState();
@@ -476,6 +483,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     final connecting = profile != null &&
         (active == null || active.status == SshSessionStatus.connecting);
     final failed = active?.status == SshSessionStatus.failed;
+    final connected = active?.status == SshSessionStatus.connected;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     // 沉浸式：状态栏/导航栏与 AppBar 融入终端画布，随应用明暗切换。
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -496,21 +505,35 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
             ),
       child: Scaffold(
         backgroundColor: terminalTheme.background,
-        appBar: AppBar(
-          backgroundColor: terminalTheme.background,
-          title: _AppBarTitle(profile: profile),
-          actions: [
-            IconButton(
-              icon: const Icon(LucideIcons.rotateCcw, size: 17),
-              tooltip: '重新连接',
-              onPressed: connecting ? null : _reconnect,
-            ),
-          ],
-        ),
+        appBar: widget.embedded
+            ? null
+            : AppBar(
+                backgroundColor: terminalTheme.background,
+                title: _AppBarTitle(profile: profile),
+                actions: [
+                  if (profile != null)
+                    IconButton(
+                      tooltip: '浏览文件',
+                      icon: const Icon(LucideIcons.folder),
+                      onPressed: () => context.push(
+                        '/files/${Uri.encodeComponent(widget.profileId)}',
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.rotateCcw, size: 17),
+                    tooltip: '重新连接',
+                    onPressed: connecting ? null : _reconnect,
+                  ),
+                ],
+              ),
         body: _buildBody(context, profile, active, connecting, failed),
-        bottomNavigationBar: _TerminalToolbar(
-          onSend: (text) => active?.session.write(text),
-        ),
+        bottomNavigationBar: connected
+            ? _TerminalToolbar(
+                onSend: active!.session.write,
+                keyboardVisible: keyboardVisible,
+                onKeyboard: keyboardVisible ? _closeKeyboard : _openKeyboard,
+              )
+            : null,
       ),
     );
   }
@@ -545,6 +568,15 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       );
     }
     if (failed) {
+      final issue = active?.hostKeyIssue;
+      if (issue != null) {
+        return HostKeyReview(
+          issue: issue,
+          onTrust: () => ref
+              .read(sessionRegistryProvider.notifier)
+              .trustHostKey(widget.profileId),
+        );
+      }
       return _errorBody(context, active?.error ?? '连接失败');
     }
     // connected / closed：缓冲保留（远端断开时终端内有 [会话已结束] 提示，
@@ -847,37 +879,43 @@ class _AppBarTitle extends StatelessWidget {
             profile == null
                 ? '终端'
                 : (profile.name.isEmpty ? profile.host : profile.name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                fontSize: 15.5, fontWeight: FontWeight.w600, color: p.fg)),
+                fontSize: 17, fontWeight: FontWeight.w600, color: p.fg)),
         if (profile != null)
           Text('${profile.username}@${profile.host}:${profile.port}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: EizhuTheme.mono(context, size: 10.5, color: p.fg3)),
+              style: EizhuTheme.mono(context, size: 11.5, color: p.fg3)),
       ],
     );
   }
 }
 
-/// 底部工具栏：方向键、Ctrl/Tab/Esc 组合键，键帽样式（elevated 底 + 发丝边）。
-/// 背景与终端画布同色（沉浸式无缝衔接），仅键帽略抬一档。
+/// 底部键盘入口与可横滑的终端快捷键。
 class _TerminalToolbar extends StatelessWidget {
   final ValueChanged<String> onSend;
+  final VoidCallback onKeyboard;
+  final bool keyboardVisible;
 
-  const _TerminalToolbar({required this.onSend});
+  const _TerminalToolbar({
+    required this.onSend,
+    required this.onKeyboard,
+    required this.keyboardVisible,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = EizhuPalette.of(context);
-    final terminalTheme = _terminalThemeOf(context);
     final keys = <(String, String)>[
       ('ESC', '\x1b'),
       ('TAB', '\t'),
+      ('^C', '\x03'),
       ('↑', '\x1b[A'),
       ('↓', '\x1b[B'),
       ('←', '\x1b[D'),
       ('→', '\x1b[C'),
-      ('^C', '\x03'),
       ('^D', '\x04'),
       ('^Z', '\x1a'),
       ('|', '|'),
@@ -886,40 +924,60 @@ class _TerminalToolbar extends StatelessWidget {
     ];
     return SafeArea(
       top: false,
-      child: Container(
-        color: terminalTheme.background,
+      child: ColoredBox(
+        color: p.panel,
         child: SizedBox(
-          height: 46,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-                horizontal: EizhuTokens.spaceSm, vertical: 7),
+          height: 56,
+          child: Row(
             children: [
-              for (final (label, seq) in keys)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Material(
-                    color: p.elevated,
-                    // shape 与 borderRadius 互斥（Material 断言），圆角+描边合一。
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(EizhuTokens.radiusSm),
-                      side: BorderSide(color: p.borderSubtle),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(EizhuTokens.radiusSm),
-                      onTap: () => onSend(seq),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 11),
-                        alignment: Alignment.center,
-                        child: Text(
-                          label,
-                          style: EizhuTheme.mono(context,
-                              size: 11.5, weight: FontWeight.w500, color: p.fg3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: IconButton.filledTonal(
+                  tooltip: keyboardVisible ? '收起键盘' : '显示键盘',
+                  onPressed: onKeyboard,
+                  icon: const Icon(Icons.keyboard_outlined, size: 22),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
+                  children: [
+                    for (final (label, seq) in keys)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Material(
+                          color: p.elevated,
+                          borderRadius: BorderRadius.circular(
+                            EizhuTokens.radiusMd,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              EizhuTokens.radiusMd,
+                            ),
+                            onTap: () => onSend(seq),
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                label,
+                                style: EizhuTheme.mono(
+                                  context,
+                                  size: 12,
+                                  weight: FontWeight.w600,
+                                  color: p.fg,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),

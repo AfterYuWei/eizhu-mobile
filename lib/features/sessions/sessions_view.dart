@@ -10,29 +10,43 @@ import '../terminal/session_registry.dart';
 
 /// 会话标签页：记录全部 SSH 会话（连接中/已连接/失败/已断开），点按返回终端。
 class SessionsView extends ConsumerWidget {
-  const SessionsView({super.key});
+  const SessionsView({super.key, this.onBrowseServers});
+
+  final VoidCallback? onBrowseServers;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sessions = ref.watch(sessionRegistryProvider);
-    final profiles = ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
+    final profiles =
+        ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
     return Scaffold(
       body: sessions.isEmpty
-          ? const EzEmptyState(
+          ? EzEmptyState(
               icon: LucideIcons.terminal,
               title: '暂无会话',
-              message: '连接服务器后，会话将记录在此，点按即可返回终端',
+              message: '打开服务器后，可以从这里继续使用终端。',
+              action: onBrowseServers == null
+                  ? null
+                  : FilledButton(
+                      onPressed: onBrowseServers,
+                      child: const Text('前往服务器'),
+                    ),
             )
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(
-                  EizhuTokens.spaceMd, 4, EizhuTokens.spaceMd, 88),
+                20,
+                8,
+                20,
+                EizhuTokens.spaceLg,
+              ),
               itemCount: sessions.length,
               separatorBuilder: (_, _) =>
                   const SizedBox(height: EizhuTokens.spaceXs),
               itemBuilder: (context, index) {
                 final session = sessions[index];
-                final profile =
-                    profiles.where((x) => x.id == session.profileId).firstOrNull;
+                final profile = profiles
+                    .where((x) => x.id == session.profileId)
+                    .firstOrNull;
                 return EzPanel(
                   padding: EdgeInsets.zero,
                   child: EzListRow(
@@ -42,12 +56,25 @@ class SessionsView extends ConsumerWidget {
                         ? null
                         : '${profile.username}@${profile.host}:${profile.port}',
                     subtitleMono: true,
-                    trailing: _SessionStatusPill(session.status),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _SessionStatusPill(session.status),
+                        IconButton(
+                          tooltip: '会话操作',
+                          icon: const Icon(LucideIcons.ellipsis, size: 20),
+                          onPressed: () =>
+                              _openActions(context, ref, session, profile),
+                        ),
+                      ],
+                    ),
+                    showChevron: false,
                     onTap: () => context.go('/terminal/${session.profileId}'),
                     onLongPress: () =>
                         _openActions(context, ref, session, profile),
                     borderRadius: const BorderRadius.all(
-                        Radius.circular(EizhuTokens.radiusLg)),
+                      Radius.circular(EizhuTokens.radiusLg),
+                    ),
                   ),
                 );
               },

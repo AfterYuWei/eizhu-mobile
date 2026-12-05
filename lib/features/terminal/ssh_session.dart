@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 
 import '../../core/models/entities.dart';
+import '../../core/storage/secure_store.dart';
 import 'os_detect.dart';
 
 /// SSH 连接凭据（从 profile/vault 解出，仅在内存中）。
@@ -19,6 +20,22 @@ class SshAuth {
 
 /// 从 ProfileEntity 与可选的 VaultEntity 解析 SSH 认证材料。
 SshAuth resolveSshAuth(ProfileEntity profile, {VaultEntity? vault}) {
+  if (profile.options.trim().isNotEmpty) {
+    final Object? options;
+    try {
+      options = jsonDecode(profile.options);
+    } on FormatException {
+      throw const SshConnectException('服务器连接选项格式无效');
+    }
+    if (options is! Map<String, dynamic>) {
+      throw const SshConnectException('服务器连接选项格式无效');
+    }
+    final proxy = options['proxy'];
+    if (proxy != null &&
+        (proxy is! Map<String, dynamic> || proxy['type'] != 'direct')) {
+      throw const SshConnectException('此服务器配置了代理或跳板机，移动端暂仅支持直连');
+    }
+  }
   switch (profile.authType) {
     case AuthType.password:
       return SshAuth(
@@ -32,7 +49,10 @@ SshAuth resolveSshAuth(ProfileEntity profile, {VaultEntity? vault}) {
       }
       return SshAuth(
         username: profile.username,
-        identities: _identitiesFromPem(pem, profile.inlineCredential?.passphrase),
+        identities: parseSshPrivateKey(
+          pem,
+          profile.inlineCredential?.passphrase,
+        ),
       );
     case AuthType.vault:
       if (vault == null) throw const SshConnectException('引用的凭据不存在');
@@ -57,14 +77,18 @@ SshAuth _authFromVault(String fallbackUser, VaultEntity vault) {
       if (pem == null || pem.isEmpty) throw const SshConnectException('凭据缺少私钥');
       return SshAuth(
         username: vault.username.isNotEmpty ? vault.username : fallbackUser,
-        identities: _identitiesFromPem(pem, credential?.passphrase),
+        identities: parseSshPrivateKey(pem, credential?.passphrase),
       );
   }
 }
 
-List<SSHIdentity> _identitiesFromPem(String pem, String? passphrase) {
+List<SSHIdentity> parseSshPrivateKey(String pem, String? passphrase) {
   try {
-    final pairs = SSHKeyPair.fromPem(pem, passphrase);
+    final pairs = SSHKeyPair.fromPem(
+      pem.trim(),
+      passphrase?.isEmpty == true ? null : passphrase,
+    );
+    if (pairs.isEmpty) throw const FormatException('Empty private key');
     return pairs;
   } catch (_) {
     throw const SshConnectException('私钥解析失败（格式或口令不正确）');
@@ -73,12 +97,15 @@ List<SSHIdentity> _identitiesFromPem(String pem, String? passphrase) {
 
 /// 单个 SSH 终端会话：连接、PTY 尺寸、输出流与输入写入。
 class SshSession {
+  SshSession(this._hostKeys);
+
+  final SecureStore _hostKeys;
   SSHClient? _client;
   SSHSession? _shell;
+  ({String host, int port, String username})? _endpoint;
   final _output = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
-  String? _lastFingerprint;
-  String? _lastHostKeyType;
+  bool _disposed = false;
 
   /// 终端输出流。
   Stream<Uint8List> get output => _output.stream;
@@ -86,10 +113,23 @@ class SshSession {
   /// 会话结束（连接断开或 shell 退出）。
   Future<void> get done => _done.future;
 
-  /// 首次握手记录的 host key 指纹（SHA256）。
-  String? get lastFingerprint => _lastFingerprint;
+  bool isConnectedTo(String host, int port, String username) =>
+      !_disposed &&
+      _client?.isClosed == false &&
+      _endpoint == (host: host, port: port, username: username);
 
-  String? get lastHostKeyType => _lastHostKeyType;
+  static String _hostKeyId(String host, int port) =>
+      'ssh.host_key.${base64Url.encode(utf8.encode(jsonEncode([host.trim().toLowerCase(), port])))}';
+
+  Future<void> trustHostKey(SshHostKeyException issue) async {
+    final id = _hostKeyId(issue.host, issue.port);
+    final stored = await _hostKeys.read(id);
+    if (issue.expected != null ||
+        (stored != null && stored != issue.fingerprint)) {
+      throw const SshConnectException('主机指纹已变更，请核对服务器身份');
+    }
+    await _hostKeys.write(id, issue.fingerprint);
+  }
 
   /// 连接并打开 shell。[onStage] 上报连接阶段（供 UI loading 展示）。
   /// 注意：TCP 建连有 [timeout]，认证与打开 Shell 阶段同样以 [timeout] 兜底，
@@ -100,51 +140,92 @@ class SshSession {
     required SshAuth auth,
     required int width,
     required int height,
+    bool openShell = true,
     Duration timeout = const Duration(seconds: 15),
     void Function(String message)? log,
     void Function(String stage)? onStage,
-    bool Function(String hostKeyType, String fingerprint)? verifyHostKey,
   }) async {
+    SshConnectException? hostKeyError;
     try {
-      log?.call('[ssh] connecting to $host:$port (auth=${auth.password != null ? "password" : auth.identities != null ? "key" : "none"})');
+      log?.call(
+        '[ssh] connecting to $host:$port (auth=${auth.password != null
+            ? "password"
+            : auth.identities != null
+            ? "key"
+            : "none"})',
+      );
       onStage?.call('建立连接…');
       final socket = await SSHSocket.connect(host, port, timeout: timeout);
-      _client = SSHClient(
+      if (_disposed) {
+        await socket.close();
+        return;
+      }
+      final client = _client = SSHClient(
         socket,
         username: auth.username,
-        printDebug: log == null ? null : (m) => log('[ssh] $m'),
         onPasswordRequest: auth.password == null ? null : () => auth.password,
         identities: auth.identities,
         onVerifyHostKey: (type, fingerprintBytes) async {
           final fingerprint = utf8.decode(fingerprintBytes);
-          _lastHostKeyType = type;
-          _lastFingerprint = fingerprint;
-          if (verifyHostKey == null) return true;
-          return verifyHostKey(type, fingerprint);
+          try {
+            final stored = await _hostKeys.read(_hostKeyId(host, port));
+            if (_disposed) return false;
+            if (stored == fingerprint) return true;
+            hostKeyError = SshHostKeyException(
+              host,
+              port,
+              type,
+              fingerprint,
+              stored,
+            );
+          } catch (_) {
+            hostKeyError = const SshConnectException('无法读取已保存的主机指纹');
+          }
+          return false;
         },
         keepAliveInterval: const Duration(seconds: 30),
       );
+      // 握手错误也由 authenticated 抛出。这里接住 transport 的同一错误，避免重复报告。
+      unawaited(
+        client.done.then<void>(
+          (_) {},
+          onError: (Object error) {
+            log?.call('[ssh] transport closed: ${error.runtimeType}');
+          },
+        ),
+      );
       onStage?.call('认证中…');
       try {
-        await _client!.authenticated.timeout(timeout);
+        await client.authenticated.timeout(timeout);
       } on TimeoutException {
         log?.call('[ssh] auth timeout');
         throw const SshConnectException('认证超时：服务器握手无响应');
       }
+      if (_disposed) return;
+      _endpoint = (host: host, port: port, username: auth.username);
+      if (!openShell) return;
       log?.call('[ssh] authenticated, opening shell');
       onStage?.call('打开 Shell…');
       // 不发送 env 请求：多数 sshd 拒绝非 AcceptEnv 变量并使 shell 打开失败；
       // 终端类型由 pty-req（SSHPtyConfig.type）携带，服务端据此设置 TERM。
-      _shell = await _client!
-          .shell(pty: SSHPtyConfig(width: width, height: height))
+      final shell = await client
+          .shell(
+            pty: SSHPtyConfig(width: width, height: height),
+          )
           .timeout(timeout);
-      log?.call('[ssh] shell ready, hostkey=$_lastHostKeyType $_lastFingerprint');
-      _shell!.stdout.listen(
+      if (_disposed) {
+        shell.close();
+        return;
+      }
+      _shell = shell;
+      shell.stdout.listen(
         _output.add,
         onDone: _finish,
         onError: (_) => _finish(),
       );
-      unawaited(_shell!.done.whenComplete(_finish));
+      unawaited(
+        shell.done.then((_) => _finish(), onError: (Object _) => _finish()),
+      );
     } on SocketException catch (e) {
       log?.call('[ssh] socket error: $e');
       throw SshConnectException('无法连接 $host:$port（${e.message}）');
@@ -152,6 +233,7 @@ class SshSession {
       log?.call('[ssh] auth failed: $e');
       throw const SshConnectException('认证失败：用户名、密码或密钥不正确');
     } catch (e) {
+      if (hostKeyError != null) throw hostKeyError!;
       if (e is SshConnectException) rethrow;
       if (e is TimeoutException) {
         log?.call('[ssh] shell timeout');
@@ -160,6 +242,14 @@ class SshSession {
       log?.call('[ssh] connect error: $e');
       throw SshConnectException('连接失败：$e');
     }
+  }
+
+  Future<SftpClient> openSftp() async {
+    final client = _client;
+    if (_disposed || client == null) {
+      throw const SshConnectException('SSH 连接已断开');
+    }
+    return client.sftp();
   }
 
   /// 写入终端输入。
@@ -195,6 +285,8 @@ class SshSession {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
     try {
       _shell?.close();
       _client?.close();
@@ -213,4 +305,20 @@ class SshConnectException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class SshHostKeyException extends SshConnectException {
+  final String host;
+  final int port;
+  final String type;
+  final String fingerprint;
+  final String? expected;
+
+  SshHostKeyException(
+    this.host,
+    this.port,
+    this.type,
+    this.fingerprint,
+    this.expected,
+  ) : super(expected == null ? '请核对服务器的主机指纹' : '主机指纹已变更，连接已暂停');
 }

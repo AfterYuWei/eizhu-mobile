@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/login_page.dart';
 import '../features/auth/register_page.dart';
+import '../features/files/sftp_page.dart';
 import '../features/home/home_page.dart';
+import '../features/home/tablet_workspace.dart';
 import '../features/snippets/snippets_view.dart';
 import '../features/terminal/terminal_page.dart';
 import 'session.dart';
@@ -35,14 +37,37 @@ GoRouter buildRouter(Ref ref) {
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) => const HomePage(),
+        builder: (context, state) => LayoutBuilder(
+          builder: (context, size) => usesTabletWorkspace(size)
+              ? const TabletWorkspace()
+              : const HomePage(),
+        ),
         routes: [
           GoRoute(
             path: 'terminal/:profileId',
             parentNavigatorKey: rootNavigatorKey,
-            builder: (context, state) => TerminalPage(
-              profileId: state.pathParameters['profileId']!,
-            ),
+            builder: (context, state) {
+              final id = state.pathParameters['profileId']!;
+              return LayoutBuilder(
+                builder: (context, size) =>
+                    usesTabletWorkspace(size)
+                    ? TabletWorkspace(terminalId: id)
+                    : TerminalPage(key: ValueKey(id), profileId: id),
+              );
+            },
+          ),
+          GoRoute(
+            path: 'files/:profileId',
+            parentNavigatorKey: rootNavigatorKey,
+            builder: (context, state) {
+              final id = state.pathParameters['profileId']!;
+              return LayoutBuilder(
+                builder: (context, size) =>
+                    usesTabletWorkspace(size)
+                    ? TabletWorkspace(filesId: id)
+                    : SftpPage(key: ValueKey(id), profileId: id),
+              );
+            },
           ),
           GoRoute(
             path: 'snippets',

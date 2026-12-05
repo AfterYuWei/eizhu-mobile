@@ -81,6 +81,16 @@ final Provider<SyncEngine> syncEngineProvider = Provider<SyncEngine>((ref) {
   return engine;
 });
 
+final syncProgressProvider = StreamProvider<SyncProgress>((ref) {
+  final progress = ref.watch(syncEngineProvider).progress;
+  return Stream.multi((controller) {
+    void publish() => controller.add(progress.value);
+    progress.addListener(publish);
+    controller.onCancel = () => progress.removeListener(publish);
+    publish();
+  });
+});
+
 /// 同步生命周期：登录后启动（SSE + 周期兜底），注销后停止。
 class SyncCoordinator {
   final SyncEngine engine;
@@ -90,9 +100,10 @@ class SyncCoordinator {
       : sse = sseClient;
 
   void start() {
+    engine.resume();
     engine.startPeriodicPolling();
     sse.start();
-    unawaited(engine.wake());
+    unawaited(engine.wakeInBackground());
   }
 
   void stop() {
@@ -101,18 +112,19 @@ class SyncCoordinator {
   }
 }
 
-final Provider<SyncCoordinator> syncCoordinatorProvider = Provider<SyncCoordinator>((ref) {
-  final engine = ref.watch(syncEngineProvider);
-  final bundle = ref.watch(apiBundleProvider);
-  final sse = SseClient(
-    dio: bundle.dio,
-    tokenProvider: () => ref.watch(sessionStoreProvider).accessToken(),
-    onWake: (_) => unawaited(engine.wake()),
-  );
-  final coordinator = SyncCoordinator(engine: engine, sseClient: sse);
-  ref.onDispose(coordinator.stop);
-  return coordinator;
-});
+final Provider<SyncCoordinator> syncCoordinatorProvider =
+    Provider<SyncCoordinator>((ref) {
+      final engine = ref.watch(syncEngineProvider);
+      final bundle = ref.watch(apiBundleProvider);
+      final sse = SseClient(
+        dio: bundle.dio,
+        tokenProvider: () => ref.watch(sessionStoreProvider).accessToken(),
+        onWake: (_) => unawaited(engine.wakeInBackground()),
+      );
+      final coordinator = SyncCoordinator(engine: engine, sseClient: sse);
+      ref.onDispose(coordinator.stop);
+      return coordinator;
+    });
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {

@@ -8,7 +8,7 @@ import '../../app/session.dart';
 import '../../core/api/errors.dart';
 import '../../core/ui/widgets.dart';
 
-/// 主密码登录页：mono eyebrow + 墨色主按钮，对齐桌面 AccountDialog 风格。
+/// 主密码登录页。
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -62,37 +62,38 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = EizhuPalette.of(context);
+    final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 360),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      alignment: Alignment.center,
-                      margin: const EdgeInsets.only(bottom: EizhuTokens.spaceSm),
-                      decoration: BoxDecoration(
-                        color: p.fg,
-                        borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 58,
+                        height: 58,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(EizhuTokens.radiusXl),
+                        ),
+                        child: Icon(
+                          LucideIcons.squareTerminal,
+                          size: 27,
+                          color: theme.colorScheme.onPrimary,
+                        ),
                       ),
-                      child: const Icon(LucideIcons.squareTerminal,
-                          size: 26, color: Color(0xFFFFFFFF)),
                     ),
-                    Text('EIZHU',
-                        style: EizhuTheme.mono(context,
-                            size: 11, weight: FontWeight.w600, color: p.fg4)),
-                    const SizedBox(height: 6),
-                    Text('登录 Eizhu',
-                        style: Theme.of(context).textTheme.headlineSmall),
+                    const SizedBox(height: EizhuTokens.spaceMd),
+                    Text('登录 Eizhu', style: theme.textTheme.displaySmall),
                     const SizedBox(height: EizhuTokens.spaceXl),
                     EzTextField(
                       controller: _email,

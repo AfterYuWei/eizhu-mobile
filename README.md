@@ -22,6 +22,7 @@ lib/
     ├── credentials/   # 凭据（密码/私钥）
     ├── snippets/      # 命令片段
     ├── terminal/      # dartssh2 会话 + xterm 终端
+    ├── files/         # SFTP 目录浏览与单文件下载
     └── settings/      # 账号、同步状态、冲突处理
 ```
 
@@ -58,6 +59,12 @@ flutter build apk --debug
 flutter build ios --debug --no-codesign
 ```
 
+iOS 使用 SwiftPM 管理插件。如果本机禁用了 Flutter 的 SwiftPM，运行 `FLUTTER_SWIFT_PACKAGE_MANAGER=true flutter pub get` 后，在同一环境变量下构建 iOS。
+
+## GitHub CI
+
+推送到 `main`、提交面向 `main` 的 Pull Request，或在 Actions 手动触发时，运行 [Mobile CI](.github/workflows/ci.yml)。Linux 执行 Flutter 静态分析、测试与 Android 调试构建，APK 可从工作流运行页的 `eizhu-mobile-debug-apk` 产物下载，保留 7 天。macOS 验证基于 SwiftPM 的 iOS 无签名构建。CI 使用锁文件解析依赖。
+
 ## 联调清单（对应 API.md §11）
 
 上线前逐项确认：
@@ -72,9 +79,11 @@ flutter build ios --debug --no-codesign
 8. **提交响应丢失**：push 超时后重启 App → 冻结请求按 requestId 恢复（或 404 后原样重发）。
 9. **SSE 断线补拉**：断网后恢复 → 游标自动补拉到最新水位。
 10. **邮箱未验证/账号禁用**：对应错误码提示恢复入口，不无限重试。
-11. **SSH**：密码/私钥/vault 三种认证连接测试机；host key 指纹展示；断线重连。
+11. **SSH**：用密码、带口令私钥和凭据库连接测试机。核对首次指纹、指纹变更拦截、断开后的历史输出及手动重连。
+12. **Pad**：在横屏、竖屏和系统分屏间切换。打开两个终端标签，核对连接和输出保留。
+13. **SFTP**：在直连服务器上浏览目录、下载单个文件并通过系统选择保存位置。核对文件内容、权限拒绝及传输中断时的提示和临时文件清理。
 
 ## 已知范围与后续
 
-- v1 已实现：账号闭环、四类条目同步、离线编辑与上传恢复、冲突处理、SSH 终端（密码/私钥/凭据库）。
-- 未实现（二期）：代理/跳板连接（`proxy_credential`、jump 链）、SFTP 文件管理、整体替换（`replace=true`）、生物识别锁屏、主密码修改与恢复 UI（API 层已具备）。
+- v1 已实现：账号闭环、四类条目同步、离线编辑与上传恢复、冲突处理、SSH 终端、Pad 多标签工作区、SFTP 目录浏览与单文件下载。
+- 后续评估：代理与跳板连接、Pad 双终端同屏、SFTP 写入与批量传输、整体替换（`replace=true`）、生物识别锁屏、主密码修改与恢复界面。

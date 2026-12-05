@@ -110,7 +110,7 @@ class ItemMutations {
       inlineCredential: (authType == AuthType.password || authType == AuthType.key)
           ? ((inlineCredential?.isEmpty ?? true) ? null : inlineCredential)
           : null,
-      proxyPassword: proxyPassword,
+      proxyPassword: proxyPassword ?? existing.proxyPassword,
       groupId: groupId,
       // 未显式指定时保留既有图标（连接识别/同步来的），否则编辑即抹掉。
       icon: icon ?? existing.icon,

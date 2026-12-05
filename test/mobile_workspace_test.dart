@@ -1,0 +1,202 @@
+import 'package:eizhu_mobile/app/providers.dart';
+import 'package:eizhu_mobile/app/router.dart';
+import 'package:eizhu_mobile/app/session.dart';
+import 'package:eizhu_mobile/core/models/entities.dart';
+import 'package:eizhu_mobile/core/storage/secure_store.dart';
+import 'package:eizhu_mobile/core/sync/sync_engine.dart';
+import 'package:eizhu_mobile/core/ui/widgets.dart';
+import 'package:eizhu_mobile/features/common/data_providers.dart';
+import 'package:eizhu_mobile/features/credentials/private_key_field.dart';
+import 'package:eizhu_mobile/features/files/sftp_page.dart';
+import 'package:eizhu_mobile/features/home/tablet_workspace.dart';
+import 'package:eizhu_mobile/features/terminal/session_registry.dart';
+import 'package:eizhu_mobile/features/terminal/ssh_session.dart';
+import 'package:eizhu_mobile/features/terminal/terminal_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xterm/core.dart';
+
+class _SignedIn extends SessionController {
+  @override
+  SessionStatus build() =>
+      const SessionStatus(authenticated: true, loaded: true);
+}
+
+class _Sessions extends SessionRegistry {
+  final opened = <String>[];
+
+  @override
+  Future<void> open(String profileId) async {
+    if (state.any((current) => current.profileId == profileId)) return;
+    opened.add(profileId);
+    state = [
+      ActiveSession(
+        profileId: profileId,
+        session: SshSession(InMemorySecureStore()),
+        terminal: Terminal()..write('output for $profileId'),
+        status: SshSessionStatus.connected,
+        startedAt: DateTime.now(),
+      ),
+      ...state,
+    ];
+  }
+}
+
+ProfileEntity _profile(String id) => ProfileEntity(
+  id: id,
+  name: id,
+  host: '$id.example',
+  port: 22,
+  username: 'ops',
+  authType: AuthType.password,
+  tags: const [],
+  options: '',
+  note: '',
+  sortOrder: 0,
+  createdAt: '',
+  updatedAt: '',
+);
+
+void main() {
+  testWidgets('Pad 标签切换和窄屏保留原会话，手机终端继续可用', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(1000, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final sessions = _Sessions();
+    final container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(_SignedIn.new),
+        sessionRegistryProvider.overrideWith(() => sessions),
+        profilesProvider.overrideWith(
+          (ref) => Stream.value([
+            _profile('Alpha'),
+            _profile('Beta').copyWith(
+              options: '{"proxy":{"type":"jump","jump_profile_id":"Alpha"}}',
+            ),
+          ]),
+        ),
+        groupsProvider.overrideWith((ref) => Stream.value(const [])),
+        syncProgressProvider.overrideWith(
+          (ref) => Stream.value(const SyncProgress(SyncPhase.complete)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: EizhuTheme.light(),
+          routerConfig: container.read(routerProvider),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TabletWorkspace), findsOneWidget);
+    await tester.tap(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    final previous = container.read(sessionRegistryProvider).single;
+    expect(find.byType(TerminalPage), findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, 'Beta'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('关闭 Alpha'), findsOneWidget);
+    await tester.tap(find.byTooltip('浏览文件'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SftpPage>(find.byType(SftpPage)).embedded, isTrue);
+    expect(find.textContaining('移动端暂仅支持直连'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Alpha'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TerminalPage>(find.byType(TerminalPage)).profileId,
+      'Alpha',
+    );
+    expect(
+      container.read(sessionRegistryProvider).last.terminal,
+      same(previous.terminal),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(450, 760));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabletWorkspace), findsNothing);
+    expect(
+      tester.widget<TerminalPage>(find.byType(TerminalPage)).profileId,
+      'Alpha',
+    );
+    expect(
+      tester.widget<TerminalPage>(find.byType(TerminalPage)).embedded,
+      isFalse,
+    );
+    expect(sessions.opened, ['Alpha', 'Beta']);
+
+    await tester.binding.setSurfaceSize(const Size(820, 390));
+    container.read(routerProvider).go('/');
+    await tester.pumpAndSettle();
+    expect(find.byType(TabletWorkspace), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Beta');
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha'), findsNothing);
+    await tester.tap(find.byTooltip('服务器操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('浏览文件'), findsOneWidget);
+  });
+
+  testWidgets('保存的私钥默认隐藏，显示后允许多行编辑', (tester) async {
+    final controller = TextEditingController(text: 'first\nsecond');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: EizhuTheme.light(),
+        home: Scaffold(
+          body: PrivateKeyField(controller: controller, enabled: true),
+        ),
+      ),
+    );
+    expect(find.byType(EditableText), findsNothing);
+    await tester.tap(find.text('显示已保存的私钥'));
+    await tester.pump();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.obscureText, isFalse);
+    expect(field.maxLines, greaterThan(1));
+    expect(field.controller.text, 'first\nsecond');
+  });
+
+  testWidgets('密码可显隐，显示时仍关闭输入建议', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: EizhuTheme.light(),
+        home: const Scaffold(
+          body: EzTextField(obscure: true, obscureToggle: true),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).obscureText,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('显示密码'));
+    await tester.pump();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.obscureText, isFalse);
+    expect(field.enableSuggestions, isFalse);
+  });
+
+  test('SSH 阻止代理或跳板配置回退直连，并接受桌面直连配置', () {
+    final profile = _profile('Alpha');
+    expect(
+      resolveSshAuth(profile.copyWith(options: '{"proxy":{"type":"direct"}}'))
+          .username,
+      'ops',
+    );
+    expect(
+      () => resolveSshAuth(
+        profile.copyWith(
+          options: '{"proxy":{"type":"jump","jump_profile_id":"Beta"}}',
+        ),
+      ),
+      throwsA(isA<SshConnectException>()),
+    );
+  });
+}

@@ -29,18 +29,20 @@ class GroupCard extends StatelessWidget {
         leading: SizedBox(
           width: 44,
           height: 44,
-          child: Center(
-            child: group.icon.isEmpty
-                ? Icon(LucideIcons.folder, size: 20, color: pal.fg3)
-                : serverIcon(group.icon, size: 22, color: pal.fg3),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: pal.elevated,
+              borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
+            ),
+            // 分组固定用文件夹图标（容器语义），不与服务器品牌图标混用；
+            // 服务器卡没设图标时才回落分组图标，二者不会同款。
+            child: Icon(LucideIcons.folder, size: 20, color: pal.fg3),
           ),
         ),
         title: group.name,
         subtitle: hostCount == 0 ? '无服务器' : '$hostCount 台服务器',
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => GroupDetailPage(group: group),
-          ),
+          MaterialPageRoute(builder: (_) => GroupDetailPage(group: group)),
         ),
         borderRadius: const BorderRadius.all(
           Radius.circular(EizhuTokens.radiusXl),
@@ -71,20 +73,31 @@ class ServerCard extends ConsumerWidget {
         leading: SizedBox(
           width: 44,
           height: 44,
-          child: Center(
-            child: serverIcon(
-              profile.icon ?? group?.icon,
-              size: 22,
-              color: pal.fg3,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: pal.elevated,
+              borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
+            ),
+            child: Center(
+              child: serverIcon(
+                profile.icon ?? group?.icon,
+                size: 20,
+                color: pal.fg3,
+              ),
             ),
           ),
         ),
-        title: profile.name,
+        title: profile.name.isEmpty ? profile.host : profile.name,
         subtitle:
             'ssh ${profile.username}@${profile.host}${profile.port == 22 ? '' : ':${profile.port}'}',
         subtitleMono: true,
         onTap: () => context.go('/terminal/${profile.id}'),
         onLongPress: () => _openActions(context, ref),
+        trailing: IconButton(
+          tooltip: '服务器操作',
+          icon: const Icon(LucideIcons.ellipsis, size: 20),
+          onPressed: () => _openActions(context, ref),
+        ),
         borderRadius: const BorderRadius.all(
           Radius.circular(EizhuTokens.radiusXl),
         ),
@@ -119,16 +132,23 @@ class ServerCard extends ConsumerWidget {
             ),
             _sheetAction(
               sheetContext,
+              icon: LucideIcons.folderOpen,
+              label: '浏览文件',
+              onTap: () {
+                Navigator.pop(sheetContext);
+                context.push('/files/${Uri.encodeComponent(profile.id)}');
+              },
+            ),
+            _sheetAction(
+              sheetContext,
               icon: LucideIcons.squarePen,
               label: '编辑',
               onTap: () {
                 Navigator.pop(sheetContext);
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => ProfileEditPage(
-                      profile: profile,
-                      groups: groups,
-                    ),
+                    builder: (_) =>
+                        ProfileEditPage(profile: profile, groups: groups),
                   ),
                 );
               },

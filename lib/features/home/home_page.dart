@@ -9,8 +9,7 @@ import '../servers/servers_view.dart';
 import '../sessions/sessions_view.dart';
 import '../settings/settings_view.dart';
 
-/// 主界面：悬浮胶囊底部导航 + 可横滑页面（TG 同款：点按与手势都触发
-/// 页面左右滑动动画），各 tab 经 KeepAlive 保持状态。
+/// 窄屏主页，底部导航与横滑共用页面状态。
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
 
@@ -22,10 +21,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   int _tab = 0;
   final PageController _pageController = PageController();
 
-  /// 服务器页搜索（Termius 式：标题栏点放大镜进入，列表实时过滤）。
   final ValueNotifier<String> _serverSearch = ValueNotifier('');
   final TextEditingController _searchController = TextEditingController();
-  bool _searching = false;
 
   static const _titles = ['服务器', '会话', '凭据', '设置'];
   static const _switchDuration = Duration(milliseconds: 280);
@@ -38,19 +35,10 @@ class _HomePageState extends ConsumerState<HomePage> {
     super.dispose();
   }
 
-  void _enterSearch() => setState(() => _searching = true);
-
-  void _exitSearch() {
-    _searchController.clear();
-    _serverSearch.value = '';
-    setState(() => _searching = false);
-  }
-
   void _goTo(int i) {
-    // 相邻页做滑动动画；跨页直接切换（TG 同款：跳页不滚过中间页）。
-    final int current = _pageController.hasClients
-        ? _pageController.page!.round()
-        : 0;
+    if (!_pageController.hasClients) return;
+    FocusScope.of(context).unfocus();
+    final current = _pageController.page!.round();
     if ((i - current).abs() <= 1) {
       _pageController.animateToPage(
         i,
@@ -65,77 +53,118 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final p = EizhuPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      // 内容延伸到悬浮 dock 之下（TG 同款，列表从 dock 下方滚过）。
-      extendBody: true,
       appBar: AppBar(
+        toolbarHeight: 64,
+        titleSpacing: EizhuTokens.spaceMd + 4,
         automaticallyImplyLeading: false,
-        leading: _searching
-            ? IconButton(
-                icon: const Icon(LucideIcons.arrowLeft),
-                tooltip: '取消搜索',
-                onPressed: _exitSearch,
+        title: Text(_titles[_tab], style: text.displaySmall),
+        actions: [
+          if (_tab == 0)
+            Padding(
+              padding: const EdgeInsets.only(right: EizhuTokens.spaceMd),
+              child: IconButton.filledTonal(
+                icon: const Icon(LucideIcons.code, size: 20),
+                tooltip: '片段',
+                onPressed: () => context.push('/snippets'),
+              ),
+            ),
+        ],
+        bottom: _tab == 0
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(60),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+                  child: TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                    onChanged: (value) {
+                      _serverSearch.value = value.trim();
+                      setState(() {});
+                    },
+                    decoration: InputDecoration(
+                      hintText: '搜索服务器或地址',
+                      prefixIcon: const Icon(LucideIcons.search, size: 19),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: '清除搜索',
+                              onPressed: () {
+                                _searchController.clear();
+                                _serverSearch.value = '';
+                                setState(() {});
+                              },
+                              icon: const Icon(LucideIcons.x, size: 18),
+                            ),
+                    ),
+                  ),
+                ),
               )
             : null,
-        title: _searching
-            ? TextField(
-                controller: _searchController,
-                autofocus: true,
-                onChanged: (v) => _serverSearch.value = v.trim(),
-                style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w500,
-                  color: p.fg,
-                ),
-                decoration: const InputDecoration(
-                  hintText: '搜索服务器',
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
-                  isDense: true,
-                ),
-              )
-            : Text(_titles[_tab]),
-        actions: [
-          if (_tab == 0 && !_searching) ...[
-            // 片段入口（原底部 tab 移入标题栏，独立页打开）；搜索在其右、位置不变。
-            IconButton(
-              icon: const Icon(LucideIcons.code),
-              tooltip: '片段',
-              onPressed: () => context.push('/snippets'),
-            ),
-            IconButton(
-              icon: const Icon(LucideIcons.search),
-              tooltip: '搜索',
-              onPressed: _enterSearch,
-            ),
-          ],
-        ],
       ),
       body: PageView(
         controller: _pageController,
-        onPageChanged: (i) {
-          if (_searching) _exitSearch();
-          setState(() => _tab = i);
+        onPageChanged: (index) {
+          if (index != 0) FocusScope.of(context).unfocus();
+          setState(() => _tab = index);
         },
         children: [
           _KeepAlive(child: ServersView(search: _serverSearch)),
-          const _KeepAlive(child: SessionsView()),
+          _KeepAlive(child: SessionsView(onBrowseServers: () => _goTo(0))),
           const _KeepAlive(child: VaultsView()),
           const _KeepAlive(child: SettingsView()),
         ],
       ),
-      bottomNavigationBar: EzNavBar(
-        currentIndex: _tab,
-        onTap: _goTo,
-        items: const [
-          EzNavItem(icon: LucideIcons.server, label: '服务器'),
-          EzNavItem(icon: LucideIcons.terminal, label: '会话'),
-          EzNavItem(icon: LucideIcons.keyRound, label: '凭据'),
-          EzNavItem(icon: LucideIcons.settings, label: '设置'),
-        ],
-      ),
+      bottomNavigationBar: keyboardVisible
+          ? null
+          : NavigationBarTheme(
+              data: NavigationBarThemeData(
+                backgroundColor: p.panel,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                indicatorColor: p.active,
+                iconTheme: WidgetStateProperty.resolveWith(
+                  (states) => IconThemeData(
+                    size: 21,
+                    color: states.contains(WidgetState.selected) ? p.fg : p.fg3,
+                  ),
+                ),
+                labelTextStyle: WidgetStateProperty.resolveWith(
+                  (states) => text.labelMedium?.copyWith(
+                    color: states.contains(WidgetState.selected) ? p.fg : p.fg3,
+                    fontWeight: states.contains(WidgetState.selected)
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+              ),
+              child: NavigationBar(
+                height: 66,
+                selectedIndex: _tab,
+                onDestinationSelected: _goTo,
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(LucideIcons.server),
+                    label: '服务器',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(LucideIcons.terminal),
+                    label: '会话',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(LucideIcons.keyRound),
+                    label: '凭据',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(LucideIcons.settings),
+                    label: '设置',
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }

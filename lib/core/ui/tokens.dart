@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 设计令牌：与桌面端 XControl（apps/web/src/index.css，Geist/Vercel 风格）逐值对齐。
-///
-/// 桌面 12px 基准在移动端整体放大一号：控件高度 44、正文 14、行高 60。
+/// 触控界面的尺寸、间距与字体。
 abstract final class EizhuTokens {
   // ── 圆角（--r-xs/sm/r/lg/xl/pill）──
   static const double radiusXs = 4;
@@ -36,7 +34,7 @@ abstract final class EizhuTokens {
   static const String mono = 'JetBrainsMono';
 }
 
-/// 浅色/深色调色板（index.css :root/.light 与 .dark 两套令牌）。
+/// 移动端浅色和深色调色板。
 class EizhuPalette {
   const EizhuPalette({
     required this.surfaceApp,
@@ -124,33 +122,33 @@ class EizhuPalette {
   final Color dialogOverlay;
 
   static const EizhuPalette light = EizhuPalette(
-    surfaceApp: Color(0xFFF4F5F6),
-    chrome: Color(0xFFF8F8F9),
+    surfaceApp: Color(0xFFF4F5F2),
+    chrome: Color(0xFFF4F5F2),
     panel: Color(0xFFFFFFFF),
     overlay: Color(0xFFFFFFFF),
-    elevated: Color(0xFFF2F2F2),
-    hover: Color(0xFFEAEAEA),
-    active: Color(0xFFEAEAEA),
-    inputFill: Color(0xFFF2F2F2),
+    elevated: Color(0xFFEEF0EB),
+    hover: Color(0xFFE4E8E1),
+    active: Color(0xFFE4E8E1),
+    inputFill: Color(0xFFEEF0EB),
     border: Color(0xFFD9D9DC),
     borderSubtle: Color(0xFFE7E7E9),
     edgeSoft: Color(0x1314181F), // rgba(20,24,31,0.075)
     edgePanelStrong: Color(0x3014181F), // rgba(20,24,31,0.19)
-    fg: Color(0xFF0A0A0A),
-    fg2: Color(0xFF171717),
-    fg3: Color(0xFF4D4D4D),
-    fg4: Color(0xFF8F8F8F),
-    fg5: Color(0xFFA1A1A1),
-    accent: Color(0xFF0070F3),
-    accentHi: Color(0xFF0761D1),
-    accentBg: Color(0x140070F3), // rgba(0,112,243,0.08)
-    linkSoft: Color(0xFFD3E5FF),
-    green: Color(0xFF16A34A),
-    greenBg: Color(0x1A16A34A), // rgba(22,163,74,0.10)
-    red: Color(0xFFEE0000),
-    redDeep: Color(0xFFC50000),
-    redBg: Color(0x14EE0000), // rgba(238,0,0,0.08)
-    yellow: Color(0xFFF5A623),
+    fg: Color(0xFF171B17),
+    fg2: Color(0xFF262C27),
+    fg3: Color(0xFF515A52),
+    fg4: Color(0xFF626C63),
+    fg5: Color(0xFF7A847B),
+    accent: Color(0xFF365C49),
+    accentHi: Color(0xFF2C4D3C),
+    accentBg: Color(0x14365C49),
+    linkSoft: Color(0xFFE0EAE2),
+    green: Color(0xFF287147),
+    greenBg: Color(0x1A287147),
+    red: Color(0xFFA53337),
+    redDeep: Color(0xFF8C2529),
+    redBg: Color(0x14A53337),
+    yellow: Color(0xFF8B5B18),
     yellowSoft: Color(0xFFFFEFCF),
     yellowDeep: Color(0xFFAB570A),
     yellowBg: Color(0x1AF5A623), // rgba(245,166,35,0.10)
@@ -162,27 +160,27 @@ class EizhuPalette {
   );
 
   static const EizhuPalette dark = EizhuPalette(
-    surfaceApp: Color(0xFF08090B),
-    chrome: Color(0xFF111216),
-    panel: Color(0xFF111216),
-    overlay: Color(0xFF141519),
-    elevated: Color(0xFF151518),
-    hover: Color(0xFF18181C),
-    active: Color(0xFF202126),
-    inputFill: Color(0xFF0C0C0F),
+    surfaceApp: Color(0xFF111412),
+    chrome: Color(0xFF191E1A),
+    panel: Color(0xFF191E1A),
+    overlay: Color(0xFF1E2420),
+    elevated: Color(0xFF232A25),
+    hover: Color(0xFF2A332C),
+    active: Color(0xFF303A32),
+    inputFill: Color(0xFF282F29),
     border: Color(0xFF34353C),
     borderSubtle: Color(0xFF26272D),
     edgeSoft: Color(0x0FFFFFFF), // rgba(255,255,255,0.058)
     edgePanelStrong: Color(0x25FFFFFF), // rgba(255,255,255,0.145)
     fg: Color(0xFFEDEDED),
-    fg2: Color(0xFFA3A3A3),
-    fg3: Color(0xFF737373),
-    fg4: Color(0xFF525252),
-    fg5: Color(0xFF333333),
-    accent: Color(0xFF0070F3),
-    accentHi: Color(0xFF3291FF),
-    accentBg: Color(0x1F0070F3), // rgba(0,112,243,0.12)
-    linkSoft: Color(0x293291FF), // rgba(50,145,255,0.16)
+    fg2: Color(0xFFC5CDC5),
+    fg3: Color(0xFFAEB9AF),
+    fg4: Color(0xFF98A49B),
+    fg5: Color(0xFF7C8A7F),
+    accent: Color(0xFF8AB49A),
+    accentHi: Color(0xFFA5CDB2),
+    accentBg: Color(0x1F8AB49A),
+    linkSoft: Color(0x29A5CDB2),
     green: Color(0xFF22C55E),
     greenBg: Color(0x1F22C55E), // rgba(34,197,94,0.12)
     red: Color(0xFFEF4444),

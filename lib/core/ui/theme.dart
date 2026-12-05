@@ -3,10 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'tokens.dart';
 
-/// 从桌面端令牌组装的 Material 3 主题。
-///
-/// 核心约定（与桌面端一致）：主按钮为墨色实心，蓝色 #0070f3 只做
-/// 链接/选中/活动强调；灰填充输入框 + 6px 圆角；发丝边分组面板。
+/// 手机和平板共用的 Material 3 主题，使用中性色表面与清晰的触控层级。
 abstract final class EizhuTheme {
   static ThemeData light() => _build(EizhuPalette.light, Brightness.light);
 
@@ -34,8 +31,7 @@ abstract final class EizhuTheme {
     final bool isDark = brightness == Brightness.dark;
     final ColorScheme scheme = ColorScheme(
       brightness: brightness,
-      // 墨色主按钮：浅色 #0a0a0a 底白字，深色反转为浅字深底（桌面 --fg/overlay）。
-      primary: isDark ? p.fg : p.fg,
+      primary: p.fg,
       onPrimary: isDark ? const Color(0xFF141519) : const Color(0xFFFFFFFF),
       primaryContainer: isDark ? p.fg : p.fg2,
       onPrimaryContainer: isDark ? const Color(0xFF141519) : const Color(0xFFFFFFFF),
@@ -82,7 +78,7 @@ abstract final class EizhuTheme {
       primaryIconTheme: IconThemeData(color: cs.onPrimary, size: EizhuTokens.iconSize),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: cs.tertiary,
-        selectionColor: isDark ? const Color(0x423291FF) : const Color(0x2E0070F3),
+        selectionColor: cs.tertiary.withValues(alpha: 0.24),
         selectionHandleColor: cs.tertiary,
       ),
       appBarTheme: AppBarTheme(
@@ -106,7 +102,7 @@ abstract final class EizhuTheme {
             EdgeInsets.symmetric(horizontal: EizhuTokens.spaceLg),
           ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(EizhuTokens.radiusMd)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(EizhuTokens.radiusLg)),
           ),
           elevation: const WidgetStatePropertyAll(0),
           textStyle: const WidgetStatePropertyAll(
@@ -142,17 +138,19 @@ abstract final class EizhuTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: p.inputFill,
+        fillColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.focused) ? p.active : p.inputFill,
+        ),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: EizhuTokens.spaceSm + 2,
           vertical: 13,
         ),
         hintStyle: TextStyle(fontSize: 14, color: p.fg4),
-        errorStyle: TextStyle(fontSize: 12, color: p.redDeep),
-        border: _inputBorder(p.border),
-        enabledBorder: _inputBorder(p.border),
-        focusedBorder: _inputBorder(cs.tertiary, width: 1.4),
+        errorStyle: TextStyle(fontSize: 12, color: cs.onErrorContainer),
+        border: _inputBorder(Colors.transparent, width: 0),
+        enabledBorder: _inputBorder(Colors.transparent, width: 0),
+        focusedBorder: _inputBorder(Colors.transparent, width: 0),
         errorBorder: _inputBorder(p.red),
         focusedErrorBorder: _inputBorder(p.red, width: 1.4),
         prefixIconColor: p.fg4,
@@ -220,7 +218,7 @@ abstract final class EizhuTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: p.fg,
-        contentTextStyle: TextStyle(fontSize: 13.5, color: isDark ? p.fg : p.panel),
+        contentTextStyle: TextStyle(fontSize: 13.5, color: cs.onPrimary),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(EizhuTokens.radiusMd)),
       ),
@@ -260,7 +258,6 @@ abstract final class EizhuTheme {
         elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
-          side: BorderSide(color: p.edgePanelStrong),
         ),
         textStyle: TextStyle(fontSize: 13.5, color: p.fg2),
       ),
@@ -293,8 +290,8 @@ abstract final class EizhuTheme {
 
   static OutlineInputBorder _inputBorder(Color color, {double width = 1}) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(EizhuTokens.radiusSm),
-        borderSide: BorderSide(color: color, width: width),
+        borderRadius: BorderRadius.circular(EizhuTokens.radiusLg),
+        borderSide: width == 0 ? BorderSide.none : BorderSide(color: color, width: width),
       );
 
   static TextTheme _textTheme(EizhuPalette p) {

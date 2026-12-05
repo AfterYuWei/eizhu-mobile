@@ -1,21 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/entities.dart';
+import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import 'settings_rows.dart';
 
-/// 云同步二级页：同步始终在后台自动进行（SSE 推送 + 周期兜底 + 保存即上传），
-/// 本页只呈现状态与冲突处理，不提供开关或手动同步入口。
+String syncStatusLabel(SyncPhase phase, int? pending, int conflicts) {
+  if (conflicts > 0) return '冲突 $conflicts';
+  return switch (phase) {
+    SyncPhase.waiting => '等待同步',
+    SyncPhase.initial => '首次同步中',
+    SyncPhase.syncing => '同步中',
+    SyncPhase.failed => '同步失败',
+    SyncPhase.complete when pending == null => '确认状态中',
+    SyncPhase.complete when pending == 0 => '已同步',
+    SyncPhase.complete => '待上传 $pending',
+  };
+}
+
 class SyncPage extends ConsumerWidget {
   const SyncPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingCountProvider).value ?? 0;
+    final pending = ref.watch(pendingCountProvider).value;
     final conflicts = ref.watch(conflictCountProvider).value ?? 0;
+    final progress =
+        ref.watch(syncProgressProvider).value ??
+        const SyncProgress(SyncPhase.waiting);
+    final lastSuccess = progress.lastSuccess;
+    final label = syncStatusLabel(progress.phase, pending, conflicts);
     final p = EizhuPalette.of(context);
     final ext = EizhuExt.of(context);
 
@@ -32,17 +50,36 @@ class SyncPage extends ConsumerWidget {
                 vertical: EizhuTokens.spaceXs,
               ),
               child: Text(
-                '同步在后台自动进行：服务器变更实时推送，本地保存后立即上传，无需手动操作。',
+                '账号和端到端加密数据通过 Eizhu Admin 同步。',
                 style: TextStyle(fontSize: 12.5, height: 1.5, color: p.fg4),
               ),
             ),
             const SizedBox(height: EizhuTokens.spaceSm),
             SettingsFieldRow(
               title: '同步状态',
-              desc: pending == 0 ? '本机与云端条目一致' : '本机有 $pending 条修改待上传',
+              desc: pending != null && pending > 0
+                  ? '有 $pending 条本地修改待上传'
+                  : null,
               trailing: EzStatusPill(
-                pending == 0 ? '已同步' : '待上传',
-                color: pending == 0 ? ext.green : ext.yellow,
+                label,
+                color: conflicts > 0 || progress.phase == SyncPhase.failed
+                    ? ext.red
+                    : (label == '已同步' ? ext.green : ext.yellow),
+              ),
+            ),
+            SettingsFieldRow(
+              title: '最近成功同步',
+              desc: lastSuccess == null
+                  ? '等待首次成功同步'
+                  : DateFormat('yyyy-MM-dd HH:mm')
+                        .format(lastSuccess.toLocal()),
+              trailing: TextButton(
+                onPressed:
+                    progress.phase == SyncPhase.initial ||
+                        progress.phase == SyncPhase.syncing
+                    ? null
+                    : () => ref.read(syncEngineProvider).wakeInBackground(),
+                child: const Text('立即同步'),
               ),
             ),
             SettingsFieldRow(

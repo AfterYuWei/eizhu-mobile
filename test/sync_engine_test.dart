@@ -103,13 +103,25 @@ void main() {
   }
 
   test('首接：登记设备→快照→initialized', () async {
-    fixture.addRemoteChange(await encryptedWire(
-      ItemType.group,
-      const GroupEntity(id: 'g1', name: '生产组', icon: 'folder', sortOrder: 0, createdAt: ''),
-      revision: 1,
-      baseRevision: 0,
-    ));
+    final phases = <SyncPhase>[];
+    engine.progress.addListener(() => phases.add(engine.progress.value.phase));
+    fixture.addRemoteChange(
+      await encryptedWire(
+        ItemType.group,
+        const GroupEntity(
+          id: 'g1',
+          name: '生产组',
+          icon: 'folder',
+          sortOrder: 0,
+          createdAt: '',
+        ),
+        revision: 1,
+        baseRevision: 0,
+      ),
+    );
     await engine.wake();
+    expect(phases, [SyncPhase.initial, SyncPhase.complete]);
+    expect(engine.progress.value.lastSuccess, isNotNull);
     final meta = await db.ensureMeta();
     expect(meta.initialized, isTrue);
     expect(meta.cursor, fixture.seq);
@@ -156,6 +168,7 @@ void main() {
 
   test('响应丢失：按 requestId 查询恢复，不重发正文', () async {
     await engine.wake();
+    final lastSuccess = engine.progress.value.lastSuccess;
     fixture.dropNextPush = true;
     await engine.queueLocalEdit(
       type: ItemType.group,
@@ -164,13 +177,18 @@ void main() {
     );
     await engine.wake();
     // 服务端已提交但客户端未确认：冻结请求保留。
+    expect(engine.progress.value.phase, SyncPhase.failed);
+    expect(engine.progress.value.lastSuccess, lastSuccess);
     final frozenBefore = await db.select(db.syncFrozenRows).get();
     expect(frozenBefore, isNotEmpty);
     final bodyBefore = frozenBefore.single.body;
 
     await engine.wake();
+    expect(engine.progress.value.phase, SyncPhase.complete);
     // 恢复路径：GET requests/{id} 命中，不应出现第二次 push。
-    final pushCount = fixture.requestBodies.where((b) => b.contains('g-lost')).length;
+    final pushCount = fixture.requestBodies
+        .where((b) => b.contains('g-lost'))
+        .length;
     expect(pushCount, 1);
     expect(await db.select(db.syncFrozenRows).get(), isEmpty);
     final meta = await db.ensureMeta();

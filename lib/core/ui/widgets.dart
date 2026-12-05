@@ -7,10 +7,9 @@ import 'theme.dart';
 export 'theme.dart';
 export 'tokens.dart';
 
-/// 共享 UI 组件库：收敛各页面重复的按钮 / 输入框 / 列表行 / 弹层模式，
-/// 视觉对齐桌面端（墨色主按钮、发丝边面板、大写 eyebrow、等宽副标题）。
+/// 手机与平板共用的按钮、输入框、列表与弹层。
 
-/// 发丝边分组面板（对应桌面 settings-card / pf-group：edge-soft 边框 + 12px 圆角）。
+/// 以底色和圆角区分内容组。
 class EzPanel extends StatelessWidget {
   const EzPanel({
     super.key,
@@ -29,21 +28,22 @@ class EzPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ext = EizhuExt.of(context);
-    return Container(
-      width: double.infinity,
-      padding: padding ?? const EdgeInsets.all(EizhuTokens.spaceMd),
-      decoration: BoxDecoration(
-        color: color ?? EizhuPalette.of(context).panel,
-        borderRadius: BorderRadius.circular(radius ?? EizhuTokens.radiusLg),
-        border: Border.all(color: ext.edgeSoft),
+    return Material(
+      color: color ?? EizhuPalette.of(context).panel,
+      borderRadius: BorderRadius.circular(radius ?? EizhuTokens.radiusLg),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: padding ?? const EdgeInsets.all(EizhuTokens.spaceMd),
+          child: child,
+        ),
       ),
-      child: child,
     );
   }
 }
 
-/// 大写 eyebrow 小节标题（桌面 .sdetail-label / .vault-sheet-eyebrow）。
+/// 列表分组标题。
 class EzSectionHeader extends StatelessWidget {
   const EzSectionHeader(this.text, {super.key});
 
@@ -55,12 +55,11 @@ class EzSectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: EizhuTokens.spaceXs),
       child: Text(
-        text.toUpperCase(),
+        text,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: 13,
           fontWeight: FontWeight.w600,
-          letterSpacing: 0.8,
-          color: p.fg4,
+          color: p.fg3,
         ),
       ),
     );
@@ -102,6 +101,7 @@ class EzTextField extends StatelessWidget {
     this.suffix,
     this.obscure = false,
     this.obscureToggle = false,
+    this.sensitive = false,
     this.keyboardType,
     this.textInputAction,
     this.validator,
@@ -124,6 +124,7 @@ class EzTextField extends StatelessWidget {
   final Widget? suffix;
   final bool obscure;
   final bool obscureToggle;
+  final bool sensitive;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final String? Function(String?)? validator;
@@ -139,10 +140,21 @@ class EzTextField extends StatelessWidget {
   final List<String>? autofillHints;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => obscureToggle
+      ? _ObscureToggle(field: this)
+      : _buildField(context, hidden: obscure);
+
+  Widget _buildField(
+    BuildContext context, {
+    required bool hidden,
+    Widget? toggle,
+  }) {
     Widget field = TextFormField(
       controller: controller,
-      obscureText: obscure,
+      obscureText: hidden,
+      autocorrect: !sensitive && !obscure,
+      enableSuggestions: !sensitive && !obscure,
+      enableIMEPersonalizedLearning: !sensitive && !obscure,
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       validator: validator,
@@ -171,7 +183,7 @@ class EzTextField extends StatelessWidget {
           minWidth: 40,
           minHeight: 40,
         ),
-        suffixIcon: _buildSuffix(),
+        suffixIcon: toggle ?? suffix,
         isDense: true,
         counterText: '',
       ),
@@ -184,29 +196,33 @@ class EzTextField extends StatelessWidget {
     }
     return field;
   }
-
-  Widget? _buildSuffix() {
-    if (obscureToggle) {
-      return _ObscureToggle();
-    }
-    return suffix;
-  }
 }
 
 class _ObscureToggle extends StatefulWidget {
+  const _ObscureToggle({required this.field});
+
+  final EzTextField field;
+
   @override
   State<_ObscureToggle> createState() => _ObscureToggleState();
 }
 
 class _ObscureToggleState extends State<_ObscureToggle> {
-  bool _hidden = true;
+  late bool _hidden = widget.field.obscure;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: () => setState(() => _hidden = !_hidden),
-      icon: Icon(_hidden ? LucideIcons.eyeOff : LucideIcons.eye, size: 16),
-      visualDensity: VisualDensity.compact,
+    return widget.field._buildField(
+      context,
+      hidden: _hidden,
+      toggle: IconButton(
+        tooltip: _hidden ? '显示密码' : '隐藏密码',
+        onPressed: widget.field.enabled
+            ? () => setState(() => _hidden = !_hidden)
+            : null,
+        icon: Icon(_hidden ? LucideIcons.eyeOff : LucideIcons.eye, size: 16),
+        visualDensity: VisualDensity.compact,
+      ),
     );
   }
 }
@@ -329,7 +345,7 @@ class EzListRow extends StatelessWidget {
   }
 }
 
-/// 语义状态药丸：文字纯色 + 12% 同色底 + 30% 同色边框（桌面 .sync-status-pill 公式）。
+/// 只用浅底和文字标示状态。
 class EzStatusPill extends StatelessWidget {
   const EzStatusPill(this.label, {super.key, required this.color});
 
@@ -343,7 +359,6 @@ class EzStatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(EizhuTokens.radiusPill),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
       child: Text(
         label,
@@ -374,7 +389,7 @@ class EzStatusDot extends StatelessWidget {
   }
 }
 
-/// 空状态：淡图标 + 标题 + 描述（桌面 vault 空态配方）。
+/// 空状态说明，可放置直接操作入口。
 class EzEmptyState extends StatelessWidget {
   const EzEmptyState({
     super.key,
@@ -393,7 +408,7 @@ class EzEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = EizhuPalette.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(
           horizontal: EizhuTokens.spaceLg,
           vertical: EizhuTokens.spaceXl,
@@ -401,14 +416,23 @@ class EzEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 40, color: p.fg5),
-            const SizedBox(height: EizhuTokens.spaceSm),
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                color: p.elevated,
+                borderRadius: BorderRadius.circular(EizhuTokens.radiusXl),
+              ),
+              child: Icon(icon, size: 24, color: p.fg3),
+            ),
+            const SizedBox(height: EizhuTokens.spaceMd),
             Text(
               title,
+              textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: p.fg2,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: p.fg,
               ),
             ),
             if (message != null) ...[
@@ -677,146 +701,5 @@ class EzSearchField extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// 底部导航项定义。
-class EzNavItem {
-  const EzNavItem({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-}
-
-/// 悬浮胶囊底部导航（1:1 复刻 Telegram）：
-/// 白色胶囊 dock 悬浮于内容之上，图标+文字常显；
-/// 选中项为撑满 dock 高度的浅蓝药丸（切换时在槽位间滑动）。
-class EzNavBar extends StatelessWidget {
-  const EzNavBar({
-    super.key,
-    required this.items,
-    required this.currentIndex,
-    required this.onTap,
-  });
-
-  final List<EzNavItem> items;
-  final int currentIndex;
-  final ValueChanged<int> onTap;
-
-  /// dock 总高（TG 实测 56.4dp，药丸上下各留 ~4.5dp）。
-  static const double height = 56;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = EizhuPalette.of(context);
-    final double inset = MediaQuery.paddingOf(context).bottom;
-    final int n = items.length;
-    return Container(
-      margin: EdgeInsets.fromLTRB(
-        EizhuTokens.spaceXl,
-        0,
-        EizhuTokens.spaceXl,
-        EizhuTokens.spaceSm + inset,
-      ),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(EizhuTokens.radiusPill),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 2,
-            offset: Offset(0, 1),
-          ),
-        ],
-      ),
-      child: SizedBox(
-        height: height,
-        child: Row(
-          children: [
-            for (var i = 0; i < n; i++)
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onTap(i),
-                  // TG 同款缩放选中：新选中项药丸从小放大，
-                  // 失去选中项从大缩小（上下留边距，不贴 dock 边缘）。
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      AnimatedScale(
-                        scale: i == currentIndex ? 1 : 0,
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: EizhuTokens.spaceXs - 2,
-                            vertical: EizhuTokens.spaceXxs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.active,
-                            borderRadius: BorderRadius.circular(
-                              EizhuTokens.radiusPill,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            items[i].icon,
-                            size: 18,
-                            color: i == currentIndex ? p.fg : p.fg3,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            items[i].label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.1,
-                              color: i == currentIndex ? p.fg : p.fg3,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// FAB 定位：落在悬浮胶囊 dock（EzNavBar）上方一档。
-/// 列表页是嵌套 Scaffold，感知不到外层 dock 高度，需要显式让位。
-class EzDockFabLocation extends FloatingActionButtonLocation {
-  const EzDockFabLocation();
-
-  @override
-  Offset getOffset(ScaffoldPrelayoutGeometry geometry) {
-    final double inset = geometry.minViewPadding.bottom;
-    final double fabH = geometry.floatingActionButtonSize.height;
-    final double x =
-        geometry.scaffoldSize.width -
-        geometry.floatingActionButtonSize.width -
-        kFloatingActionButtonMargin;
-    final double y =
-        geometry.scaffoldSize.height -
-        inset -
-        EzNavBar.height -
-        EizhuTokens.spaceSm /*dock 下边距*/ -
-        EizhuTokens.spaceLg /*与 dock 的间距*/ -
-        fabH;
-    return Offset(x, y);
   }
 }

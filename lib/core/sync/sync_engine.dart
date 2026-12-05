@@ -28,6 +28,15 @@ class SyncBlockedException implements Exception {
   String toString() => 'SyncBlockedException($code): $message';
 }
 
+enum SyncPhase { waiting, initial, syncing, complete, failed }
+
+class SyncProgress {
+  const SyncProgress(this.phase, {this.lastSuccess});
+
+  final SyncPhase phase;
+  final DateTime? lastSuccess;
+}
+
 /// 同步引擎：串行 Owner + cycle 状态机（移植桌面 sync/service.ts + repository.ts 的关键不变量）。
 ///
 /// 不变量：
@@ -44,8 +53,10 @@ class SyncEngine {
 
   static const Uuid _uuid = Uuid();
 
-  bool _running = false;
+  final progress = ValueNotifier(const SyncProgress(SyncPhase.waiting));
+  Future<void>? _running;
   bool _pending = false;
+  bool _paused = false;
   Timer? _pollTimer;
 
   SyncEngine({
@@ -59,25 +70,53 @@ class SyncEngine {
 
   /// 请求一次同步（串行执行；进行中则记为待处理）。
   Future<void> wake() async {
-    if (_running) {
+    if (_paused) return;
+    final running = _running;
+    if (running != null) {
       _pending = true;
-      return;
+      return running;
     }
-    _running = true;
+    return _running = _drain().whenComplete(() => _running = null);
+  }
+
+  Future<void> _drain() async {
     try {
       do {
         _pending = false;
         await _cycle();
-      } while (_pending);
-    } finally {
-      _running = false;
+      } while (_pending && !_paused);
+    } catch (_) {
+      _setPhase(SyncPhase.failed);
+      rethrow;
     }
+  }
+
+  void _setPhase(SyncPhase phase) {
+    progress.value = SyncProgress(
+      phase,
+      lastSuccess: progress.value.lastSuccess,
+    );
+  }
+
+  void resume() => _paused = false;
+
+  Future<void> pause() async {
+    _paused = true;
+    final running = _running;
+    if (running != null) {
+      try {
+        await running;
+      } catch (error) {
+        debugPrint('[sync] 停止前同步结束: ${error.runtimeType}');
+      }
+    }
+    progress.value = const SyncProgress(SyncPhase.waiting);
   }
 
   /// 启动周期兜底轮询（SSE 不可用时的保障）。
   void startPeriodicPolling({Duration interval = const Duration(seconds: 60)}) {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(interval, (_) => unawaited(_safeWake()));
+    _pollTimer = Timer.periodic(interval, (_) => unawaited(wakeInBackground()));
   }
 
   void stopPeriodicPolling() {
@@ -85,7 +124,7 @@ class SyncEngine {
     _pollTimer = null;
   }
 
-  Future<void> _safeWake() async {
+  Future<void> wakeInBackground() async {
     try {
       await wake();
     } on SyncBlockedException catch (e) {
@@ -103,35 +142,56 @@ class SyncEngine {
     final dek = await session.dek();
     final userId = await session.userId();
     if (dek == null || userId == null) return; // 无会话，不工作。
+    final current = await db.ensureMeta();
+    final successKey = 'sync.last_success.$userId';
+    final previous =
+        progress.value.lastSuccess ??
+        DateTime.tryParse(await session.store.read(successKey) ?? '');
+    progress.value = SyncProgress(
+      current.initialized ? SyncPhase.syncing : SyncPhase.initial,
+      lastSuccess: previous,
+    );
 
     // 1. 先恢复冻结请求（提交结果未知时按 requestId 查询）。
     final frozen = await _loadFrozen();
     if (frozen != null) {
       final resolved = await _resolveFrozen(frozen, dek: dek, userId: userId);
-      if (!resolved) return; // 阻塞或网络失败，等待下次。
+      if (!resolved) {
+        _setPhase(SyncPhase.failed);
+        return;
+      }
     }
 
     // 2. 协议状态与设备登记。
     final caps = await api.capabilities();
-    final current = await db.ensureMeta();
     if (caps.epoch != current.epoch && current.initialized) {
       // 云端已被整体替换：重新快照，保留本地未上传改动。
-      await _pullSnapshot(dek: dek, userId: userId, targetSeq: caps.seq, targetEpoch: caps.epoch);
-      return; // 本周期不再 push，下个周期重新起草。
-    }
-    if (!current.initialized) {
+      await _pullSnapshot(
+        dek: dek,
+        userId: userId,
+        targetSeq: caps.seq,
+        targetEpoch: caps.epoch,
+      );
+    } else if (!current.initialized) {
       await api.registerDevice(current.deviceId);
-      await _pullSnapshot(dek: dek, userId: userId, targetSeq: caps.seq, targetEpoch: caps.epoch);
-      return;
+      await _pullSnapshot(
+        dek: dek,
+        userId: userId,
+        targetSeq: caps.seq,
+        targetEpoch: caps.epoch,
+      );
+    } else {
+      final pulled = await _pullChanges(dek: dek, userId: userId);
+      final refreshed = await db.ensureMeta();
+      if (pulled &&
+          !await _draftAndPush(dek: dek, userId: userId, meta: refreshed)) {
+        _setPhase(SyncPhase.failed);
+        return;
+      }
     }
-
-    // 3. 增量拉取。
-    final pulled = await _pullChanges(dek: dek, userId: userId);
-    if (!pulled) return; // CURSOR_EXPIRED 已转快照或网络失败。
-
-    // 4. 起草并提交本地改动。
-    final refreshed = await db.ensureMeta();
-    await _draftAndPush(dek: dek, userId: userId, meta: refreshed);
+    final now = DateTime.now().toUtc();
+    await session.store.write(successKey, now.toIso8601String());
+    progress.value = SyncProgress(SyncPhase.complete, lastSuccess: now);
   }
 
   // ---------------------------------------------------- 冻结请求恢复
@@ -235,8 +295,11 @@ class SyncEngine {
 
   // ---------------------------------------------------- 增量拉取
 
-  /// 返回 false 表示已转快照路径或网络失败。
-  Future<bool> _pullChanges({required List<int> dek, required int userId}) async {
+  /// 返回 false 表示已应用全量快照，本周期暂不推送。
+  Future<bool> _pullChanges({
+    required List<int> dek,
+    required int userId,
+  }) async {
     final meta = await db.ensureMeta();
     try {
       var after = meta.cursor;
@@ -271,7 +334,6 @@ class SyncEngine {
         await _pullSnapshot(dek: dek, userId: userId, targetSeq: caps.seq, targetEpoch: caps.epoch);
         return false;
       }
-      if (e.code == 'NETWORK') return false;
       rethrow;
     }
   }
@@ -363,13 +425,13 @@ class SyncEngine {
 
   // ---------------------------------------------------- 起草与提交
 
-  Future<void> _draftAndPush({
+  Future<bool> _draftAndPush({
     required List<int> dek,
     required int userId,
     required SyncMetaRow meta,
   }) async {
     final entries = await db.select(db.syncOutboxRows).get();
-    if (entries.isEmpty) return;
+    if (entries.isEmpty) return true;
 
     // 每身份取最新修订。
     final latest = <String, SyncOutboxRow>{};
@@ -394,11 +456,11 @@ class SyncEngine {
       if (_dependsOnBlocked(type, entity, blocked)) continue;
       candidates.add(entry);
     }
-    if (candidates.isEmpty) return;
+    if (candidates.isEmpty) return true;
     candidates.sort((a, b) => a.revision.compareTo(b.revision));
 
     final userIdValue = await session.userId();
-    if (userIdValue == null) return;
+    if (userIdValue == null) return false;
     final items = <WireItem>[];
     for (final entry in candidates) {
       final type = ItemType.fromWire(entry.itemType);
@@ -457,6 +519,7 @@ class SyncEngine {
         _validateAck(row, ack);
         await _commitAck(row, ack, dek: dek, userId: userId);
       }
+      return true;
     } on ApiError catch (e) {
       final row = await _loadFrozen();
       if (e.code == 'ITEM_CONFLICT' ||
@@ -467,10 +530,10 @@ class SyncEngine {
         if (row != null) await _thaw(row);
         debugPrint('[sync] 推送被拒 ${e.code}，冲突在下次 pull 后比对产出');
         // 冲突在下次 pull 后以内容比较产出。
-        return;
+        return false;
       }
       if (e.code == 'NETWORK' || e.isRetryable) {
-        return; // 提交结果未知：保留冻结请求，下次按 requestId 查询。
+        return false; // 提交结果未知：保留冻结请求，下次按 requestId 查询。
       }
       if (row != null) await _thaw(row);
       debugPrint('[sync] 推送永久失败: ${e.code}');

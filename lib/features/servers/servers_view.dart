@@ -3,20 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../app/providers.dart';
 import '../../app/session.dart';
 import '../../core/models/entities.dart';
+import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import '../common/mutations.dart';
 import 'profile_edit_page.dart';
 import 'server_card.dart';
 
-/// 服务器标签页：分组卡 + 未分组服务器卡（Termius 式两段布局）。
-/// 搜索时平铺列出全部匹配（含分组内）。搜索入口在主页标题栏。
+/// 搜索跨分组匹配，默认显示分组和未分组服务器。
 class ServersView extends ConsumerStatefulWidget {
   const ServersView({super.key, required this.search});
 
-  /// 主页标题栏搜索词（Termius 式：点放大镜出现输入框）。
   final ValueListenable<String> search;
 
   @override
@@ -30,15 +30,24 @@ class _ServersViewState extends ConsumerState<ServersView> {
     if (!session.authenticated) {
       return const Center(child: CircularProgressIndicator());
     }
-    final profiles =
-        ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
-    final groups = ref.watch(groupsProvider).value ?? const <GroupEntity>[];
+    final profileData = ref.watch(profilesProvider);
+    final groupData = ref.watch(groupsProvider);
+    final profiles = profileData.value ?? const <ProfileEntity>[];
+    final groups = groupData.value ?? const <GroupEntity>[];
+    final phase = profiles.isEmpty
+        ? ref.watch(syncProgressProvider).value?.phase
+        : null;
+    if ((profileData.isLoading && profileData.value == null) ||
+        (groupData.isLoading && groupData.value == null)) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
     return ValueListenableBuilder<String>(
       valueListenable: widget.search,
       builder: (context, query, _) {
         final searching = query.trim().isNotEmpty;
         final q = query.toLowerCase();
+        void addServer() => _openEditor(context, groups);
 
         // 未分组服务器直接显示在首页；有分组的点进分组卡再选。
         final ungrouped = profiles
@@ -47,6 +56,7 @@ class _ServersViewState extends ConsumerState<ServersView> {
         final rootGroups = groups
             .where((g) => g.parentId == null || g.parentId!.isEmpty)
             .toList();
+        final empty = rootGroups.isEmpty && ungrouped.isEmpty;
 
         Widget body;
         if (searching) {
@@ -64,34 +74,40 @@ class _ServersViewState extends ConsumerState<ServersView> {
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(
-                    EizhuTokens.spaceMd,
+                    20,
                     EizhuTokens.spaceSm,
-                    EizhuTokens.spaceMd,
-                    88,
+                    20,
+                    EizhuTokens.spaceLg,
                   ),
                   children: [
                     for (final profile in matches)
                       Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: EizhuTokens.spaceSm),
+                        padding: const EdgeInsets.only(
+                          bottom: EizhuTokens.spaceSm,
+                        ),
                         child: ServerCard(profile: profile, groups: groups),
                       ),
                   ],
                 );
-        } else if (rootGroups.isEmpty && ungrouped.isEmpty) {
-          body = EzEmptyState(
-            icon: LucideIcons.server,
-            title: '暂无服务器',
-            message: '点击右下角“新服务器”添加第一台主机',
-          );
+        } else if (empty) {
+          body = phase == SyncPhase.initial
+              ? const EzEmptyState(
+                  icon: LucideIcons.refreshCw,
+                  title: '正在同步服务器',
+                )
+              : EzEmptyState(
+                  icon: LucideIcons.server,
+                  title: '暂无服务器',
+                  message: '添加第一台主机，开始使用 SSH。',
+                  action: FilledButton.icon(
+                    onPressed: addServer,
+                    icon: const Icon(LucideIcons.plus, size: 18),
+                    label: const Text('新服务器'),
+                  ),
+                );
         } else {
           body = ListView(
-            padding: const EdgeInsets.fromLTRB(
-              EizhuTokens.spaceMd,
-              EizhuTokens.spaceSm,
-              EizhuTokens.spaceMd,
-              88,
-            ),
+            padding: const EdgeInsets.fromLTRB(20, EizhuTokens.spaceSm, 20, 80),
             children: [
               if (rootGroups.isNotEmpty) ...[
                 const EzSectionHeader('分组'),
@@ -100,8 +116,9 @@ class _ServersViewState extends ConsumerState<ServersView> {
                     padding: const EdgeInsets.only(bottom: EizhuTokens.spaceSm),
                     child: GroupCard(
                       group: group,
-                      hostCount:
-                          profiles.where((p) => p.groupId == group.id).length,
+                      hostCount: profiles
+                          .where((p) => p.groupId == group.id)
+                          .length,
                     ),
                   ),
                 const SizedBox(height: EizhuTokens.spaceMd),
@@ -119,30 +136,25 @@ class _ServersViewState extends ConsumerState<ServersView> {
         }
 
         return Scaffold(
-          floatingActionButtonLocation: const EzDockFabLocation(),
-          floatingActionButton: FloatingActionButton(
-            // heroTag 必填唯一：home 的 PageView 经 KeepAlive 同时挂载多个
-            // 带 FAB 的页面，默认 tag 同 subtree 撞车（Hero 冲突异常）。
-            heroTag: 'fab-servers',
-            onPressed: () => _openEditor(context, null, groups),
-            tooltip: '新服务器',
-            child: const Icon(LucideIcons.plus),
-          ),
+          floatingActionButton:
+              empty || searching || MediaQuery.viewInsetsOf(context).bottom > 0
+              ? null
+              : FloatingActionButton.extended(
+                  heroTag: 'fab-servers',
+                  onPressed: addServer,
+                  icon: const Icon(LucideIcons.plus),
+                  label: const Text('新服务器'),
+                ),
           body: body,
         );
       },
     );
   }
 
-  void _openEditor(
-    BuildContext context,
-    ProfileEntity? profile,
-    List<GroupEntity> groups,
-  ) {
+  void _openEditor(BuildContext context, List<GroupEntity> groups) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ProfileEditPage(profile: profile ?? emptyProfile, groups: groups),
+        builder: (_) => ProfileEditPage(profile: emptyProfile, groups: groups),
       ),
     );
   }

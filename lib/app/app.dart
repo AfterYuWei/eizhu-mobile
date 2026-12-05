@@ -7,7 +7,7 @@ import '../core/ui/tokens.dart';
 import '../core/ui/theme.dart';
 import 'router.dart';
 
-/// 应用根：Geist 风格双主题（主题模式由设置页切换并持久化），与桌面端设计语言统一。
+/// 应用根，应用设备或用户选择的浅色与深色主题。
 class EizhuApp extends ConsumerWidget {
   const EizhuApp({super.key});
 
@@ -35,8 +35,9 @@ class EizhuApp extends ConsumerWidget {
             systemStatusBarContrastEnforced: false,
             systemNavigationBarColor: const Color(0x00000000),
             systemNavigationBarContrastEnforced: false,
-            systemNavigationBarIconBrightness:
-                dark ? Brightness.light : Brightness.dark,
+            systemNavigationBarIconBrightness: dark
+                ? Brightness.light
+                : Brightness.dark,
           ),
           child: child ?? const SizedBox.shrink(),
         );

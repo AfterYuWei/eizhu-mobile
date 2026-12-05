@@ -27,6 +27,7 @@ class ActiveSession {
   /// 连接阶段文案（仅 connecting 态有意义，供 loading 展示）。
   final String? stage;
   final String? error;
+  final SshHostKeyException? hostKeyIssue;
   final DateTime startedAt;
 
   const ActiveSession({
@@ -37,6 +38,7 @@ class ActiveSession {
     required this.startedAt,
     this.stage,
     this.error,
+    this.hostKeyIssue,
   });
 
   ActiveSession copyWith({
@@ -44,6 +46,7 @@ class ActiveSession {
     String? stage,
     bool clearStage = false,
     String? error,
+    SshHostKeyException? hostKeyIssue,
     bool clearError = false,
   }) {
     return ActiveSession(
@@ -53,6 +56,7 @@ class ActiveSession {
       status: status ?? this.status,
       stage: clearStage ? null : (stage ?? this.stage),
       error: clearError ? null : (error ?? this.error),
+      hostKeyIssue: clearError ? null : (hostKeyIssue ?? this.hostKeyIssue),
       startedAt: startedAt,
     );
   }
@@ -62,7 +66,7 @@ class ActiveSession {
 /// 「会话」标签页据此列出并返回已连接会话。
 class SessionRegistry extends Notifier<List<ActiveSession>> {
   final Map<String, ActiveSession> _entries = {};
-  final Map<String, StreamSubscription<Uint8List>> _outputSubs = {};
+  final Map<String, StreamSubscription<String>> _outputSubs = {};
 
   @override
   List<ActiveSession> build() => const [];
@@ -70,40 +74,67 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
   /// 取已有条目（不创建）。
   ActiveSession? get(String profileId) => _entries[profileId];
 
-  /// 幂等打开：活跃（connecting/connected）条目直接复用；失败/已断开则重建连接。
+  /// 激活已有终端时保留其输出和连接状态。
   Future<void> open(String profileId) async {
-    final existing = _entries[profileId];
-    if (existing != null &&
-        (existing.status == SshSessionStatus.connecting ||
-            existing.status == SshSessionStatus.connected)) {
-      return;
+    if (_entries.containsKey(profileId)) return;
+    if (ref.read(profilesProvider).isLoading) {
+      try {
+        await ref.read(profilesProvider.future);
+      } catch (error) {
+        debugPrint('[ssh] profiles unavailable: ${error.runtimeType}');
+        return;
+      }
+      if (!ref.mounted) return;
     }
-    await _recreate(profileId);
+    if (!_entries.containsKey(profileId)) await _create(profileId);
   }
 
   /// 强制重建连接（手动重连）。
-  Future<void> reconnect(String profileId) => _recreate(profileId);
-
-  /// 清掉旧条目（含输出订阅与连接）后新建。
-  Future<void> _recreate(String profileId) async {
+  Future<void> reconnect(String profileId) async {
+    if (_entries[profileId]?.status == SshSessionStatus.connecting) return;
+    if (ref
+            .read(profilesProvider)
+            .value
+            ?.any((profile) => profile.id == profileId) !=
+        true) {
+      return;
+    }
     final existing = _entries.remove(profileId);
-    if (existing != null) await _disposeEntry(existing);
+    if (existing != null) unawaited(_disposeEntry(existing));
     await _create(profileId);
+  }
+
+  Future<void> trustHostKey(String profileId) async {
+    final entry = _entries[profileId];
+    final issue = entry?.hostKeyIssue;
+    if (entry == null || issue == null) return;
+    final profile = ref
+        .read(profilesProvider)
+        .value
+        ?.where((p) => p.id == profileId)
+        .firstOrNull;
+    if (profile == null ||
+        profile.host != issue.host ||
+        profile.port != issue.port) {
+      throw const SshConnectException('服务器地址已更改，请重新连接');
+    }
+    await entry.session.trustHostKey(issue);
+    if (identical(_entries[profileId]?.session, entry.session)) {
+      await reconnect(profileId);
+    }
   }
 
   /// 断开并移除会话。
   Future<void> close(String profileId) async {
     final existing = _entries.remove(profileId);
     if (existing == null) return;
-    await _disposeEntry(existing);
     _publish();
+    await _disposeEntry(existing);
   }
 
   /// 断开全部会话（注销时调用）。
   Future<void> clearAll() async {
-    for (final id in _entries.keys.toList()) {
-      await close(id);
-    }
+    await Future.wait(_entries.keys.toList().map(close));
   }
 
   Future<void> _create(String profileId) async {
@@ -111,7 +142,7 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     final profile = profiles.where((p) => p.id == profileId).firstOrNull;
     if (profile == null) return; // 页面自会提示「找不到服务器条目」。
 
-    final session = SshSession();
+    final session = SshSession(ref.read(secureStoreProvider));
     final terminal = Terminal(maxLines: 10000)..onOutput = session.write;
     final entry = ActiveSession(
       profileId: profileId,
@@ -124,9 +155,9 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     _publish();
 
     // 输出管道由注册表持有：离开终端页后 scrollback 仍持续累积。
-    _outputSubs[profileId] = session.output.listen((bytes) {
-      terminal.write(utf8.decode(bytes, allowMalformed: true));
-    });
+    _outputSubs[profileId] = const Utf8Decoder(allowMalformed: true)
+        .bind(session.output)
+        .listen(terminal.write);
 
     unawaited(session.done.then((_) => _markClosed(profileId, session)));
 
@@ -147,13 +178,29 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
           _patch(profileId, (s) => s.copyWith(stage: stage));
         },
       );
-      _patch(profileId, (s) => s.copyWith(
-          status: SshSessionStatus.connected, clearError: true, clearStage: true));
+      final current = _entries[profileId];
+      if (!identical(current?.session, session) ||
+          current?.status != SshSessionStatus.connecting) {
+        return;
+      }
+      _patch(
+        profileId,
+        (s) => s.copyWith(
+          status: SshSessionStatus.connected,
+          clearError: true,
+          clearStage: true,
+        ),
+      );
       // 连接成功后系统识别图标（与桌面端同一探测/判定），失败静默。
       unawaited(_detectAndApplyIcon(profileId, session));
     } on SshConnectException catch (e) {
       debugPrint('[ssh] failed: ${e.message}');
-      _failConnect(profileId, session, e.message);
+      _failConnect(
+        profileId,
+        session,
+        e.message,
+        hostKeyIssue: e is SshHostKeyException ? e : null,
+      );
     } catch (e, st) {
       debugPrint('[ssh] failed: $e\n$st');
       _failConnect(profileId, session, '连接失败：$e');
@@ -182,11 +229,23 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
 
   /// 连接失败：仅当前条目仍指向本次连接时标记（避免旧尝试的迟到失败
   /// 污染重连后的新条目），并释放半开的连接资源；条目保留供重试。
-  void _failConnect(String profileId, SshSession session, String message) {
+  void _failConnect(
+    String profileId,
+    SshSession session,
+    String message, {
+    SshHostKeyException? hostKeyIssue,
+  }) {
     final entry = _entries[profileId];
     if (entry == null || !identical(entry.session, session)) return;
-    _patch(profileId, (s) => s.copyWith(
-        status: SshSessionStatus.failed, error: message, clearStage: true));
+    _patch(
+      profileId,
+      (s) => s.copyWith(
+        status: SshSessionStatus.failed,
+        error: message,
+        hostKeyIssue: hostKeyIssue,
+        clearStage: true,
+      ),
+    );
     _outputSubs.remove(profileId)?.cancel();
     unawaited(session.dispose());
   }
@@ -194,9 +253,15 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
   /// 连接结束（远端断开/shell 退出）：仅在仍是当前条目时标记，避免误伤重连后的新会话。
   void _markClosed(String profileId, SshSession session) {
     final entry = _entries[profileId];
-    if (entry == null || !identical(entry.session, session)) return;
+    if (entry == null ||
+        !identical(entry.session, session) ||
+        entry.status == SshSessionStatus.failed) {
+      return;
+    }
     entry.terminal.write('\r\n\x1b[90m[会话已结束]\x1b[0m\r\n');
-    _patch(profileId, (e) => e.copyWith(
+    _patch(
+      profileId,
+      (e) => e.copyWith(
         status: SshSessionStatus.closed,
         error: e.error ?? '连接已断开',
         clearStage: true));

@@ -6,6 +6,8 @@ import '../../core/models/entities.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import '../common/mutations.dart';
+import '../credentials/private_key_field.dart';
+import '../terminal/ssh_session.dart';
 
 /// 服务器编辑页（新建/编辑复用）。写路径统一经 ItemMutations → outbox。
 ///
@@ -74,15 +76,25 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final name = _name.text.trim();
     final host = _host.text.trim();
-    final port = int.tryParse(_port.text.trim()) ?? 22;
+    final port = int.tryParse(_port.text.trim());
     if (name.isEmpty || host.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('名称和主机不能为空')));
       return;
     }
+    if (port == null || port < 1 || port > 65535) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请输入 1–65535 之间的端口')),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
+      if (_authType == AuthType.key) {
+        parseSshPrivateKey(_privateKey.text, _passphrase.text);
+      }
       final inline = switch (_authType) {
         AuthType.password => Credential(password: _password.text),
         AuthType.key => Credential(privateKey: _privateKey.text, passphrase: _passphrase.text),
@@ -104,6 +116,12 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
         options: widget.profile.options,
       );
       if (mounted) Navigator.of(context).pop();
+    } on SshConnectException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -206,13 +224,8 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                 ],
                 if (_authType == AuthType.key) ...[
                   const SizedBox(height: EizhuTokens.spaceSm),
-                  EzTextField(
+                  PrivateKeyField(
                     controller: _privateKey,
-                    label: '私钥（OpenSSH 格式）',
-                    obscure: true,
-                    maxLines: 3,
-                    minLines: 3,
-                    mono: true,
                     enabled: !_busy,
                   ),
                   const SizedBox(height: EizhuTokens.spaceSm),
@@ -228,7 +241,7 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                   const SizedBox(height: EizhuTokens.spaceSm),
                   _Dropdown<String>(
                     label: '选择凭据',
-                    value: _vaultId,
+                    value: vaults.any((vault) => vault.id == _vaultId) ? _vaultId : null,
                     items: [
                       for (final v in vaults)
                         DropdownMenuItem(
