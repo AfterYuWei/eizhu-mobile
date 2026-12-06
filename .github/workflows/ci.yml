@@ -51,10 +51,10 @@ jobs:
             'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
 
       - run: flutter build apk --debug --no-pub
-        if: github.event_name != 'push' || github.ref_type != 'tag'
+        if: github.ref_type != 'tag'
 
       - name: Upload debug APK
-        if: github.event_name != 'push' || github.ref_type != 'tag'
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eizhu-mobile-debug-apk
@@ -64,7 +64,7 @@ jobs:
           retention-days: 7
 
       - name: Build signed release APK
-        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        if: github.ref_type == 'tag' && !github.event.deleted
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -96,7 +96,7 @@ jobs:
           mv -- "$apk" "build/app/outputs/flutter-apk/eizhu-mobile-android-$GITHUB_REF_NAME.apk"
 
       - name: Upload release APK
-        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        if: github.ref_type == 'tag' && !github.event.deleted
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eizhu-mobile-release-apk
@@ -129,8 +129,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: [android, ios]
+    if: github.ref_type == 'tag' && !github.event.deleted
+    needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -150,14 +150,17 @@ jobs:
           asset="eizhu-mobile-android-$GITHUB_REF_NAME.apk"
           apk="release/$asset"
           test -s "$apk"
+          uploaded='any(.assets[]; .name == $asset and .state == "uploaded" and .size > 0)'
           if existing_release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets); then
-            if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset and .state == "uploaded")' <<< "$existing_release" > /dev/null; then
-              gh release upload "$GITHUB_REF_NAME" "$apk"
+            if ! jq -e --arg asset "$asset" "$uploaded" <<< "$existing_release" > /dev/null; then
+              gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
             fi
             if jq -e '.isDraft' <<< "$existing_release" > /dev/null; then
-              gh release edit "$GITHUB_REF_NAME" --draft=false
+              gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false
             fi
           else
             gh release create "$GITHUB_REF_NAME" "$apk" \
               --verify-tag --title "Eizhu Mobile $GITHUB_REF_NAME" --generate-notes
           fi
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets | \
+            jq -e --arg asset "$asset" ".isDraft == false and ($uploaded)" > /dev/null

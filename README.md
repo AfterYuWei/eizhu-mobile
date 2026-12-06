@@ -80,7 +80,9 @@ iOS 使用 SwiftPM 管理插件。如果本机禁用了 Flutter 的 SwiftPM，�
 | `ANDROID_KEY_ALIAS` | 签名密钥别名 |
 | `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
 
-将 `v1.0.0` 这类 `vMAJOR.MINOR.PATCH` 标签推送到 GitHub。Android 和 iOS 检查通过后，工作流自动发布 [GitHub Release](https://github.com/AfterYuWei/eizhu-mobile/releases)，附上签名后的通用 Android APK，例如 `eizhu-mobile-android-v1.0.0.apk`。APK 版本名取自标签，版本号取自 Actions 运行编号。iOS 当前验证无签名构建，真机 IPA 需要单独配置 Apple 分发签名。
+将 `v1.0.0` 这类 `vMAJOR.MINOR.PATCH` 标签推送到 GitHub。Android 检查通过后，工作流自动发布 [GitHub Release](https://github.com/AfterYuWei/eizhu-mobile/releases)，附上签名后的通用 Android APK，例如 `eizhu-mobile-android-v1.0.0.apk`。APK 版本名取自标签，版本号取自 Actions 运行编号。已有标签可用 `gh workflow run ci.yml --ref v1.0.0` 重新触发上传流程。iOS CI 独立验证无签名构建，真机 IPA 需要 Apple 分发签名。
+
+Android 正式版在启动或返回前台时自动查询 GitHub Release，成功检查后间隔至少 24 小时。也可以在「设置 → 关于 → 检查更新」立即查询。发现带有可用 APK 的较新正式版时，应用提示下载并由 Android 确认安装。
 
 ## 联调清单（对应 API.md §11）
 

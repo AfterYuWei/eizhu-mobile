@@ -1,12 +1,46 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/ui/widgets.dart';
+import '../../core/update/app_updates.dart';
 import 'settings_rows.dart';
+import 'update_notice.dart';
 
 /// 关于二级页：产品信息、版本与同步协议。
-class AboutPage extends StatelessWidget {
+class AboutPage extends ConsumerStatefulWidget {
   const AboutPage({super.key});
+
+  @override
+  ConsumerState<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends ConsumerState<AboutPage> {
+  bool _checking = false;
+
+  Future<void> _checkForUpdates() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final update = await ref.read(appUpdatesProvider).check();
+      if (!mounted) return;
+      if (update == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('暂无可用更新')));
+      } else {
+        showUpdateNotice(context, update);
+      }
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('检查更新失败，请稍后重试')));
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,10 +77,18 @@ class AboutPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: EizhuTokens.spaceLg),
-            const SettingsFieldRow(
-              title: '版本',
-              trailing: _VersionBadge(),
-            ),
+            const SettingsFieldRow(title: '版本', trailing: _VersionBadge()),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              SettingsFieldRow(
+                title: '检查更新',
+                onTap: _checking ? null : _checkForUpdates,
+                trailing: _checking
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(LucideIcons.chevronRight, size: 16, color: p.fg5),
+              ),
             SettingsFieldRow(
               title: '同步协议',
               trailing: Text(

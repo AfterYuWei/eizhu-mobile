@@ -1,8 +1,10 @@
 package com.yuweinfo.eizhu_mobile
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -20,6 +22,26 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eizhu/updates")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openDownload") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val url = Uri.parse(call.arguments as? String ?: "")
+                if (url.scheme != "https" || url.authority != "github.com" ||
+                    url.path?.startsWith("/AfterYuWei/eizhu-mobile/releases/download/") != true
+                ) {
+                    result.error("url", "Invalid APK download link", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    result.success(null)
+                } catch (_: ActivityNotFoundException) {
+                    result.error("browser", "Could not open the download link", null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eizhu/files")
             .setMethodCallHandler { call, result ->
                 if (call.method != "export") {

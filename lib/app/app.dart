@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/settings/app_settings.dart';
 import '../core/ui/tokens.dart';
 import '../core/ui/theme.dart';
+import '../features/settings/update_notice.dart';
 import 'router.dart';
 import 'session.dart';
 
@@ -25,6 +27,12 @@ class EizhuApp extends ConsumerWidget {
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
+        if (loaded &&
+            kReleaseMode &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            child != null) {
+          child = AutomaticUpdateCheck(child: child);
+        }
         // 系统栏配色随主题（原生 edge-to-edge 由 MainActivity 开启，
         // 此处只负责运行时深浅切换；状态栏为不透明 chrome 色，
         // 避免 MIUI 给透明状态栏涂黑蒙层）。
