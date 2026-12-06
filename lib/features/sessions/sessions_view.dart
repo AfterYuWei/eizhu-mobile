@@ -10,9 +10,10 @@ import '../terminal/session_registry.dart';
 
 /// 会话标签页：记录全部 SSH 会话（连接中/已连接/失败/已断开），点按返回终端。
 class SessionsView extends ConsumerWidget {
-  const SessionsView({super.key, this.onBrowseServers});
+  const SessionsView({super.key, this.onBrowseServers, this.bottomInset = 0});
 
   final VoidCallback? onBrowseServers;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,11 +34,11 @@ class SessionsView extends ConsumerWidget {
                     ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 20,
                 8,
                 20,
-                EizhuTokens.spaceLg,
+                EizhuTokens.spaceLg + bottomInset,
               ),
               itemCount: sessions.length,
               separatorBuilder: (_, _) =>

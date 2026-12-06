@@ -11,17 +11,22 @@ import 'private_key_field.dart';
 
 /// 凭据标签页。
 class VaultsView extends ConsumerWidget {
-  const VaultsView({super.key});
+  const VaultsView({super.key, this.bottomInset = 0});
+
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vaults = ref.watch(vaultsProvider).value ?? const <VaultEntity>[];
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab-vaults', // 唯一 tag，避免 KeepAlive 页面间 Hero 冲突
-        onPressed: () => _edit(context, emptyVault),
-        label: const Text('新凭据'),
-        icon: const Icon(LucideIcons.plus),
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: FloatingActionButton.extended(
+          heroTag: 'fab-vaults', // 唯一 tag，避免 KeepAlive 页面间 Hero 冲突
+          onPressed: () => _edit(context, emptyVault),
+          label: const Text('新凭据'),
+          icon: const Icon(LucideIcons.plus),
+        ),
       ),
       body: vaults.isEmpty
           ? EzEmptyState(
@@ -30,8 +35,12 @@ class VaultsView extends ConsumerWidget {
               message: '集中保存密码与私钥，服务器引用后自动认证',
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(
-                  EizhuTokens.spaceMd, 4, EizhuTokens.spaceMd, 88),
+              padding: EdgeInsets.fromLTRB(
+                EizhuTokens.spaceMd,
+                4,
+                EizhuTokens.spaceMd,
+                88 + bottomInset,
+              ),
               itemCount: vaults.length,
               separatorBuilder: (_, _) =>
                   const SizedBox(height: EizhuTokens.spaceXs),

@@ -8,6 +8,8 @@ import 'package:eizhu_mobile/core/ui/widgets.dart';
 import 'package:eizhu_mobile/features/common/data_providers.dart';
 import 'package:eizhu_mobile/features/credentials/private_key_field.dart';
 import 'package:eizhu_mobile/features/files/sftp_page.dart';
+import 'package:eizhu_mobile/features/home/home_page.dart';
+import 'package:eizhu_mobile/features/home/phone_navigation_dock.dart';
 import 'package:eizhu_mobile/features/home/tablet_workspace.dart';
 import 'package:eizhu_mobile/features/terminal/session_registry.dart';
 import 'package:eizhu_mobile/features/terminal/ssh_session.dart';
@@ -134,13 +136,119 @@ void main() {
     container.read(routerProvider).go('/');
     await tester.pumpAndSettle();
     expect(find.byType(TabletWorkspace), findsNothing);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(PhoneNavigationDock), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Beta');
     await tester.pumpAndSettle();
     expect(find.text('Alpha'), findsNothing);
     await tester.tap(find.byTooltip('服务器操作'));
     await tester.pumpAndSettle();
     expect(find.text('浏览文件'), findsOneWidget);
+  });
+
+  testWidgets('手机悬浮底栏跟随点按、拖动和页面横滑，并避开键盘', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(_SignedIn.new),
+        profilesProvider.overrideWith(
+          (ref) => Stream.value(List.generate(14, (i) => _profile('Host $i'))),
+        ),
+        groupsProvider.overrideWith((ref) => Stream.value(const [])),
+        vaultsProvider.overrideWith((ref) => Stream.value(const [])),
+        pendingCountProvider.overrideWith((ref) => Stream.value(0)),
+        conflictCountProvider.overrideWith((ref) => Stream.value(0)),
+        syncProgressProvider.overrideWith(
+          (ref) => Stream.value(const SyncProgress(SyncPhase.complete)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final viewInsets = ValueNotifier(EdgeInsets.zero);
+    addTearDown(viewInsets.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: EizhuTheme.light(),
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: viewInsets,
+            builder: (context, insets, _) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                padding: EdgeInsets.only(bottom: insets.bottom == 0 ? 34 : 0),
+                viewInsets: insets,
+              ),
+              child: child!,
+            ),
+          ),
+          home: const HomePage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dock = find.byType(PhoneNavigationDock);
+    final glass = find.descendant(
+      of: dock,
+      matching: find.byType(BackdropFilter),
+    );
+    Finder tab(String label) =>
+        find.descendant(of: dock, matching: find.text(label));
+    int selectedTab() => tester.widget<PhoneNavigationDock>(dock).selectedIndex;
+    final dockBounds = tester.getRect(glass);
+    expect(dockBounds.bottom, 720 - 34);
+    expect(dockBounds.width, lessThan(390));
+    expect(
+      tester.getRect(find.byType(PageView)).bottom,
+      greaterThan(dockBounds.bottom),
+    );
+    expect(
+      tester.getRect(find.byType(FloatingActionButton)).bottom,
+      lessThan(dockBounds.top),
+    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -1700));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('Host 13')).bottom,
+      lessThan(dockBounds.top),
+    );
+
+    await tester.tap(tab('会话'));
+    await tester.pumpAndSettle();
+    expect(selectedTab(), 1);
+    expect(
+      tester.getSemantics(tab('会话')),
+      isSemantics(label: '会话', isSelected: true, hasTapAction: true),
+    );
+    expect(find.text('暂无会话'), findsOneWidget);
+
+    await tester.dragFrom(
+      tester.getCenter(tab('会话')),
+      tester.getCenter(tab('设置')) - tester.getCenter(tab('会话')),
+    );
+    await tester.pumpAndSettle();
+    expect(selectedTab(), 3);
+    expect(find.text('外观'), findsOneWidget);
+
+    await tester.dragFrom(const Offset(72, 280), const Offset(260, 0));
+    await tester.pumpAndSettle();
+    expect(selectedTab(), 2);
+    expect(find.text('暂无凭据'), findsOneWidget);
+    expect(
+      tester.getRect(find.byType(FloatingActionButton)).bottom,
+      lessThan(dockBounds.top),
+    );
+
+    await tester.tap(tab('服务器'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    viewInsets.value = const EdgeInsets.only(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(dock, findsNothing);
+    viewInsets.value = EdgeInsets.zero;
+    await tester.pumpAndSettle();
+    expect(selectedTab(), 0);
   });
 
   testWidgets('保存的私钥默认隐藏，显示后允许多行编辑', (tester) async {

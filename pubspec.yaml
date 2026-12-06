@@ -85,6 +85,9 @@ flutter:
     - assets/fonts/
     - assets/server-icons/
 
+  shaders:
+    - assets/shaders/phone_dock.frag
+
   fonts:
     - family: Inter
       fonts:

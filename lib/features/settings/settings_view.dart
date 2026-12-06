@@ -19,7 +19,9 @@ import 'terminal_settings_page.dart';
 /// 菜单形态不使用卡片与分割线——行即入口，内容在各二级页展开；
 /// 账号以头部卡呈现（头像 + 邮箱 + 同步状态），点按进账号页。
 class SettingsView extends ConsumerWidget {
-  const SettingsView({super.key});
+  const SettingsView({super.key, this.bottomInset = 0});
+
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,11 +47,11 @@ class SettingsView extends ConsumerWidget {
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         EizhuTokens.spaceMd,
         EizhuTokens.spaceXs,
         EizhuTokens.spaceMd,
-        EizhuTokens.spaceXl,
+        EizhuTokens.spaceXl + bottomInset,
       ),
       children: [
         _AccountCard(

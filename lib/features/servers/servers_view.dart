@@ -15,9 +15,10 @@ import 'server_card.dart';
 
 /// 搜索跨分组匹配，默认显示分组和未分组服务器。
 class ServersView extends ConsumerStatefulWidget {
-  const ServersView({super.key, required this.search});
+  const ServersView({super.key, required this.search, this.bottomInset = 0});
 
   final ValueListenable<String> search;
+  final double bottomInset;
 
   @override
   ConsumerState<ServersView> createState() => _ServersViewState();
@@ -73,11 +74,11 @@ class _ServersViewState extends ConsumerState<ServersView> {
                   message: '换个关键词试试',
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     20,
                     EizhuTokens.spaceSm,
                     20,
-                    EizhuTokens.spaceLg,
+                    EizhuTokens.spaceLg + widget.bottomInset,
                   ),
                   children: [
                     for (final profile in matches)
@@ -107,7 +108,12 @@ class _ServersViewState extends ConsumerState<ServersView> {
                 );
         } else {
           body = ListView(
-            padding: const EdgeInsets.fromLTRB(20, EizhuTokens.spaceSm, 20, 80),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              EizhuTokens.spaceSm,
+              20,
+              80 + widget.bottomInset,
+            ),
             children: [
               if (rootGroups.isNotEmpty) ...[
                 const EzSectionHeader('分组'),
@@ -139,11 +145,14 @@ class _ServersViewState extends ConsumerState<ServersView> {
           floatingActionButton:
               empty || searching || MediaQuery.viewInsetsOf(context).bottom > 0
               ? null
-              : FloatingActionButton.extended(
-                  heroTag: 'fab-servers',
-                  onPressed: addServer,
-                  icon: const Icon(LucideIcons.plus),
-                  label: const Text('新服务器'),
+              : Padding(
+                  padding: EdgeInsets.only(bottom: widget.bottomInset),
+                  child: FloatingActionButton.extended(
+                    heroTag: 'fab-servers',
+                    onPressed: addServer,
+                    icon: const Icon(LucideIcons.plus),
+                    label: const Text('新服务器'),
+                  ),
                 ),
           body: body,
         );

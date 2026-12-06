@@ -8,6 +8,7 @@ import '../credentials/vaults_view.dart';
 import '../servers/servers_view.dart';
 import '../sessions/sessions_view.dart';
 import '../settings/settings_view.dart';
+import 'phone_navigation_dock.dart';
 
 /// 窄屏主页，底部导航与横滑共用页面状态。
 class HomePage extends ConsumerStatefulWidget {
@@ -24,7 +25,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   final ValueNotifier<String> _serverSearch = ValueNotifier('');
   final TextEditingController _searchController = TextEditingController();
 
-  static const _titles = ['服务器', '会话', '凭据', '设置'];
+  static const _destinations = [
+    (icon: LucideIcons.server, label: '服务器'),
+    (icon: LucideIcons.terminal, label: '会话'),
+    (icon: LucideIcons.keyRound, label: '凭据'),
+    (icon: LucideIcons.settings, label: '设置'),
+  ];
   static const _switchDuration = Duration(milliseconds: 280);
 
   @override
@@ -52,15 +58,15 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = EizhuPalette.of(context);
     final text = Theme.of(context).textTheme;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         toolbarHeight: 64,
         titleSpacing: EizhuTokens.spaceMd + 4,
         automaticallyImplyLeading: false,
-        title: Text(_titles[_tab], style: text.displaySmall),
+        title: Text(_destinations[_tab].label, style: text.displaySmall),
         actions: [
           if (_tab == 0)
             Padding(
@@ -105,65 +111,41 @@ class _HomePageState extends ConsumerState<HomePage> {
               )
             : null,
       ),
-      body: PageView(
-        controller: _pageController,
-        onPageChanged: (index) {
-          if (index != 0) FocusScope.of(context).unfocus();
-          setState(() => _tab = index);
+      body: Builder(
+        builder: (context) {
+          // Scaffold exposes the height of the floating dock as bottom padding.
+          final bottomInset = MediaQuery.paddingOf(context).bottom;
+          return PageView(
+            controller: _pageController,
+            onPageChanged: (index) {
+              if (index != 0) FocusScope.of(context).unfocus();
+              setState(() => _tab = index);
+            },
+            children: [
+              _KeepAlive(
+                child: ServersView(
+                  search: _serverSearch,
+                  bottomInset: bottomInset,
+                ),
+              ),
+              _KeepAlive(
+                child: SessionsView(
+                  onBrowseServers: () => _goTo(0),
+                  bottomInset: bottomInset,
+                ),
+              ),
+              _KeepAlive(child: VaultsView(bottomInset: bottomInset)),
+              _KeepAlive(child: SettingsView(bottomInset: bottomInset)),
+            ],
+          );
         },
-        children: [
-          _KeepAlive(child: ServersView(search: _serverSearch)),
-          _KeepAlive(child: SessionsView(onBrowseServers: () => _goTo(0))),
-          const _KeepAlive(child: VaultsView()),
-          const _KeepAlive(child: SettingsView()),
-        ],
       ),
       bottomNavigationBar: keyboardVisible
           ? null
-          : NavigationBarTheme(
-              data: NavigationBarThemeData(
-                backgroundColor: p.panel,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                indicatorColor: p.active,
-                iconTheme: WidgetStateProperty.resolveWith(
-                  (states) => IconThemeData(
-                    size: 21,
-                    color: states.contains(WidgetState.selected) ? p.fg : p.fg3,
-                  ),
-                ),
-                labelTextStyle: WidgetStateProperty.resolveWith(
-                  (states) => text.labelMedium?.copyWith(
-                    color: states.contains(WidgetState.selected) ? p.fg : p.fg3,
-                    fontWeight: states.contains(WidgetState.selected)
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                  ),
-                ),
-              ),
-              child: NavigationBar(
-                height: 66,
-                selectedIndex: _tab,
-                onDestinationSelected: _goTo,
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.server),
-                    label: '服务器',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.terminal),
-                    label: '会话',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.keyRound),
-                    label: '凭据',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.settings),
-                    label: '设置',
-                  ),
-                ],
-              ),
+          : PhoneNavigationDock(
+              destinations: _destinations,
+              selectedIndex: _tab,
+              onSelected: _goTo,
             ),
     );
   }
