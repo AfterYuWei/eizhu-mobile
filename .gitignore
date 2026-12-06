@@ -33,6 +33,15 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Local build exports
+/artifacts/
+/output/
+/outputs/
+*.apk
+*.aab
+*.ipa
+*.xcarchive/
+
 # Symbolication related
 app.*.symbols
 
@@ -52,6 +61,7 @@ app.*.map.json
 
 # Android local machine config / signing
 **/android/.gradle
+/android/.kotlin/
 **/android/local.properties
 **/android/key.properties
 *.jks
