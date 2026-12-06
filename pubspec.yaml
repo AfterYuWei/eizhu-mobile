@@ -87,6 +87,7 @@ flutter:
 
   shaders:
     - assets/shaders/phone_dock.frag
+    - assets/shaders/phone_dock_tabs.frag
 
   fonts:
     - family: Inter

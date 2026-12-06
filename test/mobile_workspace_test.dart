@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:eizhu_mobile/app/providers.dart';
 import 'package:eizhu_mobile/app/router.dart';
 import 'package:eizhu_mobile/app/session.dart';
@@ -146,6 +148,15 @@ void main() {
   });
 
   testWidgets('手机悬浮底栏跟随点按、拖动和页面横滑，并避开键盘', (tester) async {
+    final supportsRefraction = ui.ImageFilter.isShaderFilterSupported;
+    if (supportsRefraction) {
+      await tester.runAsync(
+        () => Future.wait([
+          ui.FragmentProgram.fromAsset('assets/shaders/phone_dock.frag'),
+          ui.FragmentProgram.fromAsset('assets/shaders/phone_dock_tabs.frag'),
+        ]),
+      );
+    }
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(390, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -193,6 +204,12 @@ void main() {
       of: dock,
       matching: find.byType(BackdropFilter),
     );
+    final tabLayer = find.descendant(
+      of: dock,
+      matching: find.byType(ImageFiltered),
+    );
+    bool tabsRefract() => tester.widget<ImageFiltered>(tabLayer).enabled;
+    expect(tabsRefract(), isFalse);
     Finder tab(String label) =>
         find.descendant(of: dock, matching: find.text(label));
     int selectedTab() => tester.widget<PhoneNavigationDock>(dock).selectedIndex;
@@ -223,11 +240,28 @@ void main() {
     );
     expect(find.text('暂无会话'), findsOneWidget);
 
-    await tester.dragFrom(
-      tester.getCenter(tab('会话')),
-      tester.getCenter(tab('设置')) - tester.getCenter(tab('会话')),
-    );
+    final clip = find
+        .ancestor(of: glass, matching: find.byType(ClipPath))
+        .first;
+    Rect glassOutline() => tester
+        .widget<ClipPath>(clip)
+        .clipper!
+        .getClip(tester.getSize(clip))
+        .getBounds();
+    final restingOutline = glassOutline();
+    final press = await tester.startGesture(tester.getCenter(tab('会话')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(glassOutline().height, greaterThan(restingOutline.height));
+    expect(tabsRefract(), supportsRefraction);
+    expect(selectedTab(), 1);
+    await press.moveTo(tester.getCenter(tab('设置')));
+    await tester.pump();
+    expect(selectedTab(), 1);
+    await press.up();
     await tester.pumpAndSettle();
+    expect(glassOutline().height, closeTo(restingOutline.height, 0.01));
+    expect(tabsRefract(), isFalse);
     expect(selectedTab(), 3);
     expect(find.text('外观'), findsOneWidget);
 
