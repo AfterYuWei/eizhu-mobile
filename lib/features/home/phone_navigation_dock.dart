@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import '../../core/ui/tokens.dart';
 
 const _capsule = RoundedSuperellipseBorder(
-  borderRadius: BorderRadius.all(Radius.circular(EizhuTokens.radiusPill)),
+  borderRadius: BorderRadius.all(Radius.circular(1000)),
 );
 
 class PhoneNavigationDock extends StatefulWidget {
@@ -224,8 +224,17 @@ class _PhoneNavigationDockState extends State<PhoneNavigationDock>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
-                final pitch =
-                    (width - 2 * _tabInset) / widget.destinations.length;
+                final count = widget.destinations.length;
+                final innerWidth = width - 2 * _tabInset;
+                final preferredPitch = (innerWidth - 2 * _tabInset) / count;
+                final restingLensWidth = math.min(
+                  width / 2,
+                  math.max(84.0, preferredPitch + 2 * _tabInset),
+                );
+                // Space the tab centers so the resting lens leaves _tabInset
+                // at either end, even when its minimum width is in effect.
+                final pitch = (innerWidth - restingLensWidth) / _lastIndex;
+                final itemInset = (width - count * pitch) / 2;
                 final origin = Offset(
                   (media.size.width + left - right - width) / 2,
                   media.size.height - bottom - height,
@@ -233,7 +242,7 @@ class _PhoneNavigationDockState extends State<PhoneNavigationDock>
 
                 double positionAt(double x) {
                   final start = rtl ? width - x : x;
-                  return (start - _tabInset) / pitch - 0.5;
+                  return (start - itemInset) / pitch - 0.5;
                 }
 
                 int tabAt(double position) =>
@@ -311,15 +320,14 @@ class _PhoneNavigationDockState extends State<PhoneNavigationDock>
                         width: width + 12 * lift + pull.abs(),
                         height: height + 7 * lift,
                       );
-                      final lensStart = _tabInset + pitch * (position + 0.5);
+                      final lensStart = itemInset + pitch * (position + 0.5);
                       final jelly = _stretch.value.clamp(0.0, 0.24) * lift;
                       final lens = Rect.fromCenter(
                         center: Offset(
                           rtl ? width - lensStart : lensStart,
                           height / 2 - 2 * lift,
                         ),
-                        width:
-                            math.max(84.0, pitch + 4) + 15 * lift + 52 * jelly,
+                        width: restingLensWidth + 15 * lift + 52 * jelly,
                         height: height - 8 + 15 * lift - 45 * jelly,
                       );
 
@@ -374,8 +382,8 @@ class _PhoneNavigationDockState extends State<PhoneNavigationDock>
                                   ? null
                                   : const _TabLayerBounds(),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: _tabInset,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: itemInset,
                                 ),
                                 child: Semantics(
                                   container: true,
@@ -563,7 +571,16 @@ class _GlassSurface extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final pane = _capsule.getOuterPath(bar);
     canvas.drawPath(pane, Paint()..color = tint);
-    _rim(canvas, pane, bar, dark ? 0.26 : 0.77, dark ? 0.11 : 0.32);
+    // Match the dock clip at the rounded ends and put the 1.2 dp rim inside it.
+    final rim = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addPath(pane, Offset.zero)
+      ..addPath(_capsule.getOuterPath(bar.deflate(1.2)), Offset.zero);
+    canvas.drawPath(
+      rim,
+      Paint()
+        ..shader = _rimGradient(bar, dark ? 0.26 : 0.77, dark ? 0.11 : 0.32),
+    );
     final lensPath = _capsule.getOuterPath(lens);
     canvas.drawPath(lensPath, Paint()..color = selection);
     if (lift > 0.01) {
@@ -572,12 +589,18 @@ class _GlassSurface extends CustomPainter {
         Paint()
           ..color = Colors.white.withValues(alpha: (dark ? 0.10 : 0.21) * lift),
       );
-      _rim(canvas, lensPath, lens, 0.85 * lift, 0.44 * lift);
+      canvas.drawPath(
+        lensPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.7
+          ..shader = _rimGradient(lens, 0.85 * lift, 0.44 * lift),
+      );
     }
   }
 
-  void _rim(Canvas canvas, Path path, Rect bounds, double light, double shade) {
-    final glint = LinearGradient(
+  ui.Shader _rimGradient(Rect bounds, double light, double shade) {
+    return LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [
@@ -587,14 +610,7 @@ class _GlassSurface extends CustomPainter {
         Colors.white.withValues(alpha: light * 0.72),
       ],
       stops: const [0, 0.30, 0.65, 1],
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.7
-        ..shader = glint.createShader(bounds),
-    );
+    ).createShader(bounds);
   }
 
   @override

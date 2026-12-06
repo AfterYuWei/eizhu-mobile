@@ -217,6 +217,23 @@ void main() {
       of: dock,
       matching: find.byType(BackdropFilter),
     );
+    final surface = find.descendant(
+      of: glass,
+      matching: find.byType(CustomPaint),
+    );
+    void expectSelectionInset({required bool left}) {
+      final size = tester.getSize(surface);
+      Offset fromEdge(double distance) =>
+          Offset(left ? distance : size.width - distance, size.height / 2);
+      expect(
+        surface,
+        paints
+          ..path()
+          ..path()
+          ..path(includes: [fromEdge(4.5)], excludes: [fromEdge(3.5)]),
+      );
+    }
+
     final tabLayer = find.descendant(
       of: dock,
       matching: find.byType(ImageFiltered),
@@ -277,6 +294,11 @@ void main() {
     expect(tabsRefract(), isFalse);
     expect(selectedTab(), 3);
     expect(find.text('外观'), findsOneWidget);
+    expectSelectionInset(left: false);
+
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    await tester.pumpAndSettle();
+    expectSelectionInset(left: false);
 
     await tester.dragFrom(const Offset(72, 280), const Offset(260, 0));
     await tester.pumpAndSettle();
@@ -289,6 +311,7 @@ void main() {
 
     await tester.tap(tab('服务器'));
     await tester.pumpAndSettle();
+    expectSelectionInset(left: true);
     await tester.tap(find.byType(TextField));
     viewInsets.value = const EdgeInsets.only(bottom: 300);
     await tester.pumpAndSettle();

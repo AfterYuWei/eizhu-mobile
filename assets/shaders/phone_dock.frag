@@ -30,9 +30,6 @@ void main() {
     vec2 normal = radial / max(length(radial), 1.0);
     vec2 displacement = -normal * bevel * bevel * 21.0;
     saturation += 0.54 * bevel;
-    edgeLight = (1.0 - smoothstep(0.0, 5.0, max(depth, 0.0)))
-        * (0.065 - 0.15 * min(normal.y, 0.0));
-
     if (uLift > 0.01) {
       vec2 lensRadial = capsuleNormal(point, uLens);
       float lensDepth = (0.5 * uLens.w - length(lensRadial)) / uPixelRatio;
