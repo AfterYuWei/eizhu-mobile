@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/settings/app_settings.dart';
 import '../../core/update/app_updates.dart';
 
 const _updateChannel = MethodChannel('eizhu/updates');
@@ -52,8 +53,8 @@ class _AutomaticUpdateCheckState extends ConsumerState<AutomaticUpdateCheck> {
   static const _retryInterval = Duration(minutes: 15);
 
   late final AppLifecycleListener _listener;
-  DateTime? _lastAttempt;
-  AppUpdate? _pendingNotice;
+  final _lastAttempts = <AppUpdateChannel, DateTime>{};
+  ({AppUpdateChannel channel, AppUpdate update})? _pendingNotice;
 
   @override
   void initState() {
@@ -64,26 +65,31 @@ class _AutomaticUpdateCheckState extends ConsumerState<AutomaticUpdateCheck> {
 
   void _onForeground() {
     if (!mounted) return;
-    final update = _pendingNotice;
-    if (update != null) {
-      _pendingNotice = null;
-      showUpdateNotice(context, update);
+    final notice = _pendingNotice;
+    _pendingNotice = null;
+    if (notice != null &&
+        notice.channel == ref.read(appSettingsProvider).updateChannel) {
+      showUpdateNotice(context, notice.update);
     }
     unawaited(_check());
   }
 
   Future<void> _check() async {
     final now = DateTime.now();
-    final lastAttempt = _lastAttempt;
-    if (lastAttempt != null && now.difference(lastAttempt) < _retryInterval) {
-      return;
-    }
-    _lastAttempt = now;
-
     try {
+      await ref.read(appSettingsProvider.notifier).loaded;
+      if (!mounted) return;
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      final lastCheck = prefs.getInt(_lastCheckKey);
+      final channel = ref.read(appSettingsProvider).updateChannel;
+      final lastAttempt = _lastAttempts[channel];
+      if (lastAttempt != null && now.difference(lastAttempt) < _retryInterval) {
+        return;
+      }
+      _lastAttempts[channel] = now;
+
+      final checkKey = '$_lastCheckKey.${channel.name}';
+      final lastCheck = prefs.getInt(checkKey);
       if (lastCheck != null) {
         final elapsed = now.difference(
           DateTime.fromMillisecondsSinceEpoch(lastCheck),
@@ -91,17 +97,18 @@ class _AutomaticUpdateCheckState extends ConsumerState<AutomaticUpdateCheck> {
         if (!elapsed.isNegative && elapsed < _interval) return;
       }
 
-      final update = await ref.read(appUpdatesProvider).check();
+      final update = await ref.read(appUpdatesProvider).check(channel);
       if (!mounted) return;
-      if (update != null) {
+      if (update != null &&
+          channel == ref.read(appSettingsProvider).updateChannel) {
         if (WidgetsBinding.instance.lifecycleState ==
             AppLifecycleState.resumed) {
           showUpdateNotice(context, update);
         } else {
-          _pendingNotice = update;
+          _pendingNotice = (channel: channel, update: update);
         }
       }
-      await prefs.setInt(_lastCheckKey, now.millisecondsSinceEpoch);
+      await prefs.setInt(checkKey, now.millisecondsSinceEpoch);
     } on Exception catch (error) {
       debugPrint('自动检查更新失败：$error');
     }

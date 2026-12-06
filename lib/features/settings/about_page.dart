@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../core/settings/app_settings.dart';
 import '../../core/ui/widgets.dart';
 import '../../core/update/app_updates.dart';
 import 'settings_rows.dart';
@@ -20,12 +21,39 @@ class AboutPage extends ConsumerStatefulWidget {
 class _AboutPageState extends ConsumerState<AboutPage> {
   bool _checking = false;
 
+  Future<void> _changeUpdateChannel(AppUpdateChannel? channel) async {
+    if (channel == null ||
+        channel == ref.read(appSettingsProvider).updateChannel) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final saved = await ref
+          .read(appSettingsProvider.notifier)
+          .setUpdateChannel(channel);
+      if (saved) {
+        if (messenger.mounted) messenger.clearSnackBars();
+        return;
+      }
+    } on Exception catch (error) {
+      debugPrint('无法保存更新通道：$error');
+    }
+    if (messenger.mounted) {
+      messenger.showSnackBar(const SnackBar(content: Text('无法保存更新通道')));
+    }
+  }
+
   Future<void> _checkForUpdates() async {
     if (_checking) return;
     setState(() => _checking = true);
     try {
-      final update = await ref.read(appUpdatesProvider).check();
+      await ref.read(appSettingsProvider.notifier).loaded;
       if (!mounted) return;
+      final channel = ref.read(appSettingsProvider).updateChannel;
+      final update = await ref.read(appUpdatesProvider).check(channel);
+      if (!mounted || channel != ref.read(appSettingsProvider).updateChannel) {
+        return;
+      }
       if (update == null) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('暂无可用更新')));
@@ -45,6 +73,9 @@ class _AboutPageState extends ConsumerState<AboutPage> {
   @override
   Widget build(BuildContext context) {
     final p = EizhuPalette.of(context);
+    final channel = ref.watch(
+      appSettingsProvider.select((s) => s.updateChannel),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('关于')),
       body: SafeArea(
@@ -78,7 +109,23 @@ class _AboutPageState extends ConsumerState<AboutPage> {
             ),
             const SizedBox(height: EizhuTokens.spaceLg),
             const SettingsFieldRow(title: '版本', trailing: _VersionBadge()),
-            if (defaultTargetPlatform == TargetPlatform.android)
+            if (defaultTargetPlatform == TargetPlatform.android) ...[
+              SettingsFieldRow(
+                title: '更新通道',
+                trailing: DropdownButtonHideUnderline(
+                  child: DropdownButton<AppUpdateChannel>(
+                    value: channel,
+                    items: [
+                      for (final option in AppUpdateChannel.values)
+                        DropdownMenuItem(
+                          value: option,
+                          child: Text(option.label),
+                        ),
+                    ],
+                    onChanged: _checking ? null : _changeUpdateChannel,
+                  ),
+                ),
+              ),
               SettingsFieldRow(
                 title: '检查更新',
                 onTap: _checking ? null : _checkForUpdates,
@@ -89,6 +136,7 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                       )
                     : Icon(LucideIcons.chevronRight, size: 16, color: p.fg5),
               ),
+            ],
             SettingsFieldRow(
               title: '同步协议',
               trailing: Text(

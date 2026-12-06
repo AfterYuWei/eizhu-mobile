@@ -3,17 +3,13 @@ name: Mobile CI
 'on':
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v[0-9]*', '!v*-pre.*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   FLUTTER_VERSION: '3.47.9'
@@ -23,10 +19,34 @@ jobs:
     name: Analyze, test and build Android
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Determine APK version
+        id: version
+        if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        shell: bash
+        run: |
+          version_pattern='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+          if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v$version_pattern$ ]]; then
+              echo '::error::Use a stable tag in the format vMAJOR.MINOR.PATCH.'
+              exit 1
+            fi
+            tag="$GITHUB_REF_NAME"
+            prerelease=false
+          else
+            base=$(awk '$1 == "version:" { split($2, parts, "+"); print parts[1]; exit }' pubspec.yaml)
+            [[ "$base" =~ ^$version_pattern$ ]]
+            tag="v$base-pre.${GITHUB_SHA:0:8}"
+            prerelease=true
+          fi
+          printf 'tag=%s\nprerelease=%s\n' "$tag" "$prerelease" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -51,10 +71,10 @@ jobs:
             'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
 
       - run: flutter build apk --debug --no-pub
-        if: github.ref_type != 'tag'
+        if: steps.version.outputs.tag == ''
 
       - name: Upload debug APK
-        if: github.ref_type != 'tag'
+        if: steps.version.outputs.tag == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eizhu-mobile-debug-apk
@@ -64,18 +84,15 @@ jobs:
           retention-days: 7
 
       - name: Build signed release APK
-        if: github.ref_type == 'tag' && !github.event.deleted
+        if: steps.version.outputs.tag != ''
         shell: bash
         env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo '::error::Use a version tag in the format vMAJOR.MINOR.PATCH.'
-            exit 1
-          fi
           for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [[ -z "${!secret}" ]]; then
               echo "::error::Configure the $secret repository secret to sign the release APK."
@@ -90,17 +107,19 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
 
           flutter build apk --release --no-pub \
-            --build-name "${GITHUB_REF_NAME#v}" --build-number "$GITHUB_RUN_NUMBER"
+            --build-name "${RELEASE_TAG#v}" --build-number "$GITHUB_RUN_NUMBER"
           apk=build/app/outputs/flutter-apk/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          mv -- "$apk" "build/app/outputs/flutter-apk/eizhu-mobile-android-$GITHUB_REF_NAME.apk"
+          metadata=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")
+          grep -Fq "versionCode='$GITHUB_RUN_NUMBER' versionName='${RELEASE_TAG#v}'" <<< "$metadata"
+          mv -- "$apk" "build/app/outputs/flutter-apk/eizhu-mobile-android-$RELEASE_TAG.apk"
 
       - name: Upload release APK
-        if: github.ref_type == 'tag' && !github.event.deleted
+        if: steps.version.outputs.tag != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eizhu-mobile-release-apk
-          path: build/app/outputs/flutter-apk/eizhu-mobile-android-${{ github.ref_name }}.apk
+          path: build/app/outputs/flutter-apk/eizhu-mobile-android-${{ steps.version.outputs.tag }}.apk
           if-no-files-found: error
           compression-level: 0
           overwrite: true
@@ -129,10 +148,13 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.ref_type == 'tag' && !github.event.deleted
     needs: android
+    if: needs.android.outputs.release_tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: android-release-${{ needs.android.outputs.release_tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -146,21 +168,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.android.outputs.release_tag }}
+          PRERELEASE: ${{ needs.android.outputs.prerelease }}
         run: |
-          asset="eizhu-mobile-android-$GITHUB_REF_NAME.apk"
+          asset="eizhu-mobile-android-$RELEASE_TAG.apk"
           apk="release/$asset"
           test -s "$apk"
-          uploaded='any(.assets[]; .name == $asset and .state == "uploaded" and .size > 0)'
-          if existing_release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets); then
-            if ! jq -e --arg asset "$asset" "$uploaded" <<< "$existing_release" > /dev/null; then
-              gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          uploaded='any(.assets[]; .name == $asset and .state == "uploaded" and .size > 0 and ((.label // "") | test("^Android build [1-9][0-9]*$")))'
+          fields=isDraft,isPrerelease,assets
+          latest=true
+          if [[ "$PRERELEASE" == true ]]; then latest=false; fi
+
+          if ! existing_release=$(gh release view "$RELEASE_TAG" --json "$fields"); then
+            if [[ "$PRERELEASE" == true ]]; then
+              gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
+                --title "Eizhu Mobile $RELEASE_TAG" --notes "预发布版本。来源提交：$GITHUB_SHA" \
+                --prerelease --latest=false --draft
+            else
+              gh release create "$RELEASE_TAG" --verify-tag \
+                --title "Eizhu Mobile $RELEASE_TAG" --generate-notes --draft
             fi
-            if jq -e '.isDraft' <<< "$existing_release" > /dev/null; then
-              gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false
-            fi
-          else
-            gh release create "$GITHUB_REF_NAME" "$apk" \
-              --verify-tag --title "Eizhu Mobile $GITHUB_REF_NAME" --generate-notes
+            existing_release=$(gh release view "$RELEASE_TAG" --json "$fields")
           fi
-          gh release view "$GITHUB_REF_NAME" --json isDraft,assets | \
-            jq -e --arg asset "$asset" ".isDraft == false and ($uploaded)" > /dev/null
+          if ! jq -e --arg asset "$asset" "$uploaded" <<< "$existing_release" > /dev/null; then
+            gh release upload "$RELEASE_TAG" "$apk#Android build $GITHUB_RUN_NUMBER" --clobber
+          fi
+          if jq -e '.isDraft' <<< "$existing_release" > /dev/null; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease="$PRERELEASE" --latest="$latest"
+          fi
+          gh release view "$RELEASE_TAG" --json "$fields" | jq -e --arg asset "$asset" \
+            --argjson prerelease "$PRERELEASE" '.isDraft == false and .isPrerelease == $prerelease'" and ($uploaded)" > /dev/null

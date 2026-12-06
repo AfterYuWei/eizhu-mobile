@@ -67,7 +67,7 @@ iOS 使用 SwiftPM 管理插件。如果本机禁用了 Flutter 的 SwiftPM，�
 
 ## GitHub CI
 
-推送到 `main`、提交面向 `main` 的 Pull Request，或在 Actions 手动触发时，运行 [Mobile CI](.github/workflows/ci.yml)。Linux 执行 Flutter 静态分析、测试与 Android 调试构建，APK 可从工作流运行页的 `eizhu-mobile-debug-apk` 产物下载，保留 7 天。macOS 验证基于 SwiftPM 的 iOS 无签名构建。CI 使用锁文件解析依赖。
+推送到 `main`、提交面向 `main` 的 Pull Request，或在 Actions 手动触发时，运行 [Mobile CI](.github/workflows/ci.yml)。Linux 执行 Flutter 静态分析、测试与 Android 构建。Pull Request 和手动触发的分支构建提供 `eizhu-mobile-debug-apk` 产物，保留 7 天。macOS 验证基于 SwiftPM 的 iOS 无签名构建。CI 使用锁文件解析依赖。
 
 ### GitHub Release
 
@@ -80,9 +80,12 @@ iOS 使用 SwiftPM 管理插件。如果本机禁用了 Flutter 的 SwiftPM，�
 | `ANDROID_KEY_ALIAS` | 签名密钥别名 |
 | `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
 
-将 `v1.0.0` 这类 `vMAJOR.MINOR.PATCH` 标签推送到 GitHub。Android 检查通过后，工作流自动发布 [GitHub Release](https://github.com/AfterYuWei/eizhu-mobile/releases)，附上签名后的通用 Android APK，例如 `eizhu-mobile-android-v1.0.0.apk`。APK 版本名取自标签，版本号取自 Actions 运行编号。已有标签可用 `gh workflow run ci.yml --ref v1.0.0` 重新触发上传流程。iOS CI 独立验证无签名构建，真机 IPA 需要 Apple 分发签名。
+- 推送到 `main` 时，为此次推送的最新提交发布预发布 APK。版本名基于 `pubspec.yaml` 和提交 SHA 的前 8 位，例如 `0.1.0-pre.abcdef12`。
+- 正式版从 `v0.1.0` 开始，由维护者手动创建并推送 `vMAJOR.MINOR.PATCH` 标签。已有正式标签可用 `gh workflow run ci.yml --ref v0.1.0` 重新触发上传。
 
-Android 正式版在启动或返回前台时自动查询 GitHub Release，成功检查后间隔至少 24 小时。也可以在「设置 → 关于 → 检查更新」立即查询。发现带有可用 APK 的较新正式版时，应用提示下载并由 Android 确认安装。
+两个通道的签名 APK 都发布到 [GitHub Release](https://github.com/AfterYuWei/eizhu-mobile/releases)。APK 的 Android `versionCode` 取自 Actions 运行编号，并写入 Release 附件标签，用于判断能否覆盖升级。iOS CI 独立验证无签名构建，真机 IPA 需要 Apple 分发签名。
+
+在 Android 的「设置 → 关于 → 更新通道」可以选择正式版或预发布，默认选择正式版。启动或返回前台时按所选通道自动查询，成功检查后间隔至少 24 小时。「检查更新」会立即查询当前通道。发现可覆盖安装的更新时，应用提示下载，再由 Android 确认安装。
 
 ## 联调清单（对应 API.md §11）
 
