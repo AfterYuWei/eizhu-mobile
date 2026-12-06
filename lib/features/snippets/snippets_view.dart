@@ -13,7 +13,8 @@ class SnippetsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snippets = ref.watch(snippetsProvider).value ?? const <SnippetEntity>[];
+    final snippets =
+        ref.watch(snippetsProvider).asData?.value ?? const <SnippetEntity>[];
     return Scaffold(
       appBar: AppBar(title: const Text('片段')),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,

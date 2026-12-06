@@ -78,33 +78,39 @@ class SseClient {
   final Future<String?> Function() tokenProvider;
   final void Function(int seq) onWake;
 
-  bool _stopped = true;
+  CancelToken? _connection;
   int _backoffSeconds = 1;
   static const int maxBackoffSeconds = 60;
 
   SseClient({required this.dio, required this.tokenProvider, required this.onWake});
 
   void start() {
-    if (!_stopped) return;
-    _stopped = false;
-    unawaited(_run());
+    if (_connection != null) return;
+    final connection = _connection = CancelToken();
+    unawaited(
+      _run(connection).whenComplete(() {
+        if (identical(_connection, connection)) _connection = null;
+      }),
+    );
   }
 
   void stop() {
-    _stopped = true;
+    _connection?.cancel();
+    _connection = null;
   }
 
-  Future<void> _run() async {
-    while (!_stopped) {
-      final token = await tokenProvider();
-      if (token == null || _stopped) return;
+  Future<void> _run(CancelToken connection) async {
+    while (!connection.isCancelled) {
       final hints = SseHints((seq) {
         _backoffSeconds = 1;
         onWake(seq);
       });
       try {
+        final token = await tokenProvider();
+        if (token == null || connection.isCancelled) return;
         final response = await dio.get<ResponseBody>(
           '/api/sync/v2/events',
+          cancelToken: connection,
           options: Options(
             headers: {
               'Accept': 'text/event-stream',
@@ -117,12 +123,12 @@ class SseClient {
         );
         final stream = response.data!.stream;
         await for (final chunk in stream) {
-          if (_stopped) return;
+          if (connection.isCancelled) return;
           hints.feed(chunk);
         }
         // 服务端正常结束（token 过期/账号状态变化）：稍后重连。
       } on DioException catch (e) {
-        if (_stopped) return;
+        if (connection.isCancelled) return;
         // 401：token 过期，等待刷新后重连。
         if (e.response?.statusCode == 401) {
           await Future<void>.delayed(const Duration(seconds: 2));
@@ -131,7 +137,7 @@ class SseClient {
       } on FormatException {
         // 协议异常：直接重连。
       } catch (_) {
-        if (_stopped) return;
+        if (connection.isCancelled) return;
       }
       // 指数退避。
       await Future<void>.delayed(Duration(seconds: _backoffSeconds));

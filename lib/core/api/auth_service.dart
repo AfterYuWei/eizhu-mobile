@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart' show DioException;
+
 import '../crypto/aead.dart';
 import '../crypto/bytes.dart';
 import '../crypto/master_keys.dart';
@@ -13,6 +15,8 @@ import 'token_store.dart';
 class AuthService {
   final AccountApi api;
   final SessionStore sessionStore;
+  Future<TokenResponse?>? _refreshInFlight;
+  bool _loggingOut = false;
 
   AuthService({required this.api, required this.sessionStore});
 
@@ -96,6 +100,13 @@ class AuthService {
 
   /// Token 轮换：一次性刷新并原子保存（旧 refresh token 立即失效）。
   Future<TokenResponse?> refreshTokens({int safetyWindowSeconds = 30}) async {
+    if (_loggingOut) return null;
+    return _refreshInFlight ??= _rotateTokens().whenComplete(
+      () => _refreshInFlight = null,
+    );
+  }
+
+  Future<TokenResponse?> _rotateTokens() async {
     final refresh = await sessionStore.refreshToken();
     if (refresh == null || refresh.isEmpty) return null;
     final tokens = await api.refresh(refresh);
@@ -130,16 +141,30 @@ class AuthService {
 
   /// 注销：撤销 refresh token（尽力而为）并清空本地敏感材料。
   Future<void> logout() async {
-    final access = await sessionStore.accessToken();
-    final refresh = await sessionStore.refreshToken();
-    if (refresh != null) {
+    _loggingOut = true;
+    try {
       try {
-        await api.logout(refreshToken: refresh, accessToken: access);
+        await _refreshInFlight;
       } on ApiError {
-        // 注销失败不阻断本地清理。
+        // 刷新失败时仍撤销已保存的令牌。
+      } on DioException {
+        // 网络故障时仍清除本地会话。
       }
+      final access = await sessionStore.accessToken();
+      final refresh = await sessionStore.refreshToken();
+      if (refresh != null) {
+        try {
+          await api.logout(refreshToken: refresh, accessToken: access);
+        } on ApiError {
+          // 注销失败不阻断本地清理。
+        } on DioException {
+          // 服务器不可达时仍退出本地账号空间。
+        }
+      }
+      await sessionStore.clear();
+    } finally {
+      _loggingOut = false;
     }
-    await sessionStore.clear();
   }
 
   Future<void> _persist(MasterSession session, {required Uint8List dek, required String cryptoId}) async {

@@ -26,11 +26,24 @@ class SettingsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionControllerProvider);
-    final pending = ref.watch(pendingCountProvider).value;
-    final conflicts = ref.watch(conflictCountProvider).value ?? 0;
-    final phase =
-        ref.watch(syncProgressProvider).value?.phase ?? SyncPhase.waiting;
-    final statusLabel = syncStatusLabel(phase, pending, conflicts);
+    final pending = session.authenticated
+        ? ref.watch(pendingCountProvider).asData?.value
+        : null;
+    final conflicts = session.authenticated
+        ? ref.watch(conflictCountProvider).asData?.value ?? 0
+        : 0;
+    final initialized =
+        session.authenticated &&
+        (ref.watch(syncInitializedProvider).asData?.value ?? false);
+    final phase = initialized
+        ? ref.watch(syncProgressProvider).asData?.value.phase ??
+              SyncPhase.waiting
+        : SyncPhase.waiting;
+    final statusLabel = !session.authenticated
+        ? '离线使用'
+        : initialized
+        ? syncStatusLabel(phase, pending, conflicts)
+        : '未开启';
     final settings = ref.watch(appSettingsProvider);
     final ext = EizhuExt.of(context);
 
@@ -40,7 +53,11 @@ class SettingsView extends ConsumerWidget {
       statusLabel,
       color: phase == SyncPhase.failed || conflicts > 0
           ? ext.red
-          : (statusLabel == '已同步' ? ext.green : ext.yellow),
+          : (statusLabel == '已同步'
+                ? ext.green
+                : initialized
+                ? ext.yellow
+                : EizhuPalette.of(context).fg4),
     );
 
     Future<void> push(Widget page) =>
@@ -94,17 +111,19 @@ class SettingsView extends ConsumerWidget {
           borderRadius: rowRadius,
           onTap: () => push(const AboutPage()),
         ),
-        const SizedBox(height: EizhuTokens.spaceLg),
-        EzListRow(
-          icon: LucideIcons.logOut,
-          iconColor: ext.red,
-          title: '退出登录',
-          titleColor: ext.red,
-          subtitle: '将清除本机所有同步数据与凭据',
-          showChevron: false,
-          borderRadius: rowRadius,
-          onTap: () => confirmAccountLogout(context, ref),
-        ),
+        if (session.authenticated) ...[
+          const SizedBox(height: EizhuTokens.spaceLg),
+          EzListRow(
+            icon: LucideIcons.logOut,
+            iconColor: ext.red,
+            title: '退出登录',
+            titleColor: ext.red,
+            subtitle: '返回离线空间',
+            showChevron: false,
+            borderRadius: rowRadius,
+            onTap: () => confirmAccountLogout(context, ref),
+          ),
+        ],
       ],
     );
   }

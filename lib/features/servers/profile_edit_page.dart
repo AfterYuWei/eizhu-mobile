@@ -143,7 +143,8 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    final vaults = ref.watch(vaultsProvider).value ?? const <VaultEntity>[];
+    final vaults =
+        ref.watch(vaultsProvider).asData?.value ?? const <VaultEntity>[];
     return Scaffold(
       appBar: AppBar(
         title: Text(_isNew ? '新服务器' : '编辑服务器'),

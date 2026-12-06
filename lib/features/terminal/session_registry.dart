@@ -77,6 +77,7 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
   /// 激活已有终端时保留其输出和连接状态。
   Future<void> open(String profileId) async {
     if (_entries.containsKey(profileId)) return;
+    final workspace = ref.read(workspaceProvider);
     if (ref.read(profilesProvider).isLoading) {
       try {
         await ref.read(profilesProvider.future);
@@ -84,7 +85,7 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
         debugPrint('[ssh] profiles unavailable: ${error.runtimeType}');
         return;
       }
-      if (!ref.mounted) return;
+      if (!ref.mounted || ref.read(workspaceProvider) != workspace) return;
     }
     if (!_entries.containsKey(profileId)) await _create(profileId);
   }
@@ -94,8 +95,9 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     if (_entries[profileId]?.status == SshSessionStatus.connecting) return;
     if (ref
             .read(profilesProvider)
-            .value
-            ?.any((profile) => profile.id == profileId) !=
+            .asData
+            ?.value
+            .any((profile) => profile.id == profileId) !=
         true) {
       return;
     }
@@ -110,8 +112,9 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     if (entry == null || issue == null) return;
     final profile = ref
         .read(profilesProvider)
-        .value
-        ?.where((p) => p.id == profileId)
+        .asData
+        ?.value
+        .where((p) => p.id == profileId)
         .firstOrNull;
     if (profile == null ||
         profile.host != issue.host ||
@@ -138,7 +141,8 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
   }
 
   Future<void> _create(String profileId) async {
-    final profiles = ref.read(profilesProvider).value ?? const <ProfileEntity>[];
+    final profiles =
+        ref.read(profilesProvider).asData?.value ?? const <ProfileEntity>[];
     final profile = profiles.where((p) => p.id == profileId).firstOrNull;
     if (profile == null) return; // 页面自会提示「找不到服务器条目」。
 
@@ -215,7 +219,8 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     // 迟到防护：识别期间重连/断开后，旧会话的结果不再落库。
     final entry = _entries[profileId];
     if (entry == null || !identical(entry.session, session)) return;
-    final profiles = ref.read(profilesProvider).value ?? const <ProfileEntity>[];
+    final profiles =
+        ref.read(profilesProvider).asData?.value ?? const <ProfileEntity>[];
     final latest = profiles.where((p) => p.id == profileId).firstOrNull;
     if (latest == null || !isAutoManagedServerIcon(latest.icon) || latest.icon == key) {
       return;
@@ -269,7 +274,8 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
 
   SshAuth _resolveAuth(ProfileEntity profile) {
     if (profile.authType == AuthType.vault) {
-      final vaults = ref.read(vaultsProvider).value ?? const <VaultEntity>[];
+      final vaults =
+          ref.read(vaultsProvider).asData?.value ?? const <VaultEntity>[];
       final vault = vaults.where((v) => v.id == profile.vaultId).firstOrNull;
       return resolveSshAuth(profile, vault: vault);
     }

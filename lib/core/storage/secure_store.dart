@@ -20,6 +20,7 @@ class SecureKeys {
   static const userEmail = 'auth.user_email';
   static const dek = 'keys.dek'; // base64，32 字节
   static const cryptoId = 'keys.crypto_id';
+  static const legacyWorkspaceOwner = 'workspace.legacy_owner';
 }
 
 class FlutterSecureStore implements SecureStore {

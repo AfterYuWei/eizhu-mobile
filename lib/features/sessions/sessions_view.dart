@@ -19,7 +19,7 @@ class SessionsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sessions = ref.watch(sessionRegistryProvider);
     final profiles =
-        ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
+        ref.watch(profilesProvider).asData?.value ?? const <ProfileEntity>[];
     return Scaffold(
       body: sessions.isEmpty
           ? EzEmptyState(

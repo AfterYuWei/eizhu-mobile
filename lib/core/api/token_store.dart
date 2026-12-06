@@ -142,6 +142,18 @@ class SessionStore {
 
   Future<String?> cryptoId() => store.read(SecureKeys.cryptoId);
 
-  /// 注销：清空全部敏感材料。
-  Future<void> clear() => store.deleteAll();
+  /// 注销：清空账号令牌和解锁材料。
+  Future<void> clear() async {
+    for (final key in [
+      SecureKeys.accessToken,
+      SecureKeys.refreshToken,
+      SecureKeys.expiresAt,
+      SecureKeys.userId,
+      SecureKeys.userEmail,
+      SecureKeys.dek,
+      SecureKeys.cryptoId,
+    ]) {
+      await store.delete(key);
+    }
+  }
 }

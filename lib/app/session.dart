@@ -1,14 +1,18 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/api/errors.dart';
 import '../core/api/token_store.dart';
+import '../core/storage/secure_store.dart';
+import '../features/common/data_providers.dart';
 import '../features/terminal/session_registry.dart';
 import 'providers.dart';
 
 /// 会话判定结果。
 class SessionStatus {
   final bool authenticated;
-  final bool loaded; // 启动恢复是否完成（完成前路由不重定向）
+  final bool loaded;
   final int? userId;
   final String? email;
 
@@ -32,6 +36,9 @@ class SessionStatus {
 
 /// 会话控制器：启动时恢复会话；登录/注销后更新状态。
 class SessionController extends Notifier<SessionStatus> {
+  int? _legacyOwner;
+  bool _loggingOut = false;
+
   @override
   SessionStatus build() {
     _restore();
@@ -39,47 +46,82 @@ class SessionController extends Notifier<SessionStatus> {
   }
 
   Future<void> _restore() async {
-    final auth = ref.read(apiBundleProvider).authService;
-    final user = await auth.restoreSession();
-    if (user != null) {
-      state = SessionStatus(
+    try {
+      final auth = ref.read(apiBundleProvider).authService;
+      await prepareLogin();
+      final user = await auth.restoreSession();
+      if (!ref.mounted) return;
+      if (user != null) {
+        _activate(user);
+        return;
+      }
+    } catch (error) {
+      debugPrint('[account] 恢复会话失败: ${error.runtimeType}');
+    }
+    if (ref.mounted) state = SessionStatus.anonymous;
+  }
+
+  Future<void> prepareLogin() async {
+    final session = ref.read(sessionStoreProvider);
+    // 旧版只有账号空间。在写入新会话前用原有身份标记旧库归属。
+    var owner = await session.store.read(SecureKeys.legacyWorkspaceOwner);
+    if (owner == null) {
+      owner = (await session.userId())?.toString() ?? offlineWorkspace;
+      await session.store.write(SecureKeys.legacyWorkspaceOwner, owner);
+    }
+    _legacyOwner = int.tryParse(owner);
+  }
+
+  Future<void> onLogin(SessionUser user) async {
+    await ref.read(sessionRegistryProvider.notifier).clearAll();
+    _activate(user);
+  }
+
+  void _activate(SessionUser user) {
+    _switchWorkspace(
+      user.id == _legacyOwner ? legacyWorkspace : 'account-${user.id}',
+      SessionStatus(
         authenticated: true,
         loaded: true,
         userId: user.id,
         email: user.email,
-      );
-      ref.read(syncCoordinatorProvider).start();
-    } else {
-      state = SessionStatus.anonymous;
-    }
+      ),
+    );
+    unawaited(
+      ref.read(syncCoordinatorProvider).start().catchError((Object error) {
+        debugPrint('[sync] 启动失败: ${error.runtimeType}');
+      }),
+    );
   }
 
-  Future<void> onLogin(SessionUser user) async {
-    state = SessionStatus(
-      authenticated: true,
-      loaded: true,
-      userId: user.id,
-      email: user.email,
-    );
-    ref.read(syncCoordinatorProvider).start();
+  void _switchWorkspace(String workspace, SessionStatus next) {
+    ref.read(workspaceProvider.notifier).open(workspace);
+    // 异步流重载时不保留上一空间的条目或同步状态。
+    ref.invalidate(groupsProvider, asReload: true);
+    ref.invalidate(profilesProvider, asReload: true);
+    ref.invalidate(vaultsProvider, asReload: true);
+    ref.invalidate(snippetsProvider, asReload: true);
+    ref.invalidate(pendingCountProvider, asReload: true);
+    ref.invalidate(conflictCountProvider, asReload: true);
+    ref.invalidate(syncProgressProvider, asReload: true);
+    ref.invalidate(syncInitializedProvider, asReload: true);
+    state = next;
   }
 
   Future<void> logout() async {
-    // 注销即断开全部 SSH 会话（连接材料只在内存，随注册表清空）。
-    ref.read(syncCoordinatorProvider).stop();
-    await Future.wait([
-      ref.read(sessionRegistryProvider.notifier).clearAll(),
-      ref.read(syncEngineProvider).pause(),
-    ]);
-    final bundle = ref.read(apiBundleProvider);
+    if (!state.authenticated || _loggingOut) return;
+    _loggingOut = true;
     try {
-      await bundle.authService.logout();
-    } on ApiError {
-      // 本地清理不受服务端注销失败影响。
+      ref.read(syncCoordinatorProvider).stop();
+      await Future.wait([
+        ref.read(sessionRegistryProvider.notifier).clearAll(),
+        ref.read(syncEngineProvider).pause(),
+      ]);
+      await ref.read(apiBundleProvider).authService.logout();
+      _switchWorkspace(offlineWorkspace, SessionStatus.anonymous);
+    } finally {
+      _loggingOut = false;
     }
-    final db = ref.read(databaseProvider);
-    await db.wipeForLogout();
-    state = SessionStatus.anonymous;
   }
 }
 

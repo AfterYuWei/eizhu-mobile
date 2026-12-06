@@ -9,9 +9,10 @@ import '../features/home/home_page.dart';
 import '../features/home/tablet_workspace.dart';
 import '../features/snippets/snippets_view.dart';
 import '../features/terminal/terminal_page.dart';
+import 'providers.dart';
 import 'session.dart';
 
-/// 应用路由。登录态由 [SessionController] 驱动重定向。
+/// 本地工作区始终可用。账号页面由设置打开。
 GoRouter buildRouter(Ref ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
@@ -19,12 +20,10 @@ GoRouter buildRouter(Ref ref) {
     redirect: (context, state) {
       final status = ref.read(sessionControllerProvider);
       if (!status.loaded) return null; // 会话尚未判定，等待。
-      final loggingIn = state.matchedLocation == '/login' ||
-          state.matchedLocation.startsWith('/register');
-      if (status.authenticated) {
-        return loggingIn ? '/' : null;
-      }
-      return loggingIn ? null : '/login';
+      final accountRoute =
+          state.matchedLocation == '/login' ||
+          state.matchedLocation == '/register';
+      return status.authenticated && accountRoute ? '/' : null;
     },
     routes: [
       GoRoute(
@@ -37,10 +36,16 @@ GoRouter buildRouter(Ref ref) {
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) => LayoutBuilder(
-          builder: (context, size) => usesTabletWorkspace(size)
-              ? const TabletWorkspace()
-              : const HomePage(),
+        builder: (context, state) => Consumer(
+          builder: (context, ref, _) {
+            final workspace = ref.watch(workspaceProvider);
+            return LayoutBuilder(
+              key: ValueKey(workspace),
+              builder: (context, size) => usesTabletWorkspace(size)
+                  ? const TabletWorkspace()
+                  : const HomePage(),
+            );
+          },
         ),
         routes: [
           GoRoute(

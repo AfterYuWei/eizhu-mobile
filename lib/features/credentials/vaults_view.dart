@@ -17,7 +17,8 @@ class VaultsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final vaults = ref.watch(vaultsProvider).value ?? const <VaultEntity>[];
+    final vaults =
+        ref.watch(vaultsProvider).asData?.value ?? const <VaultEntity>[];
     return Scaffold(
       floatingActionButton: Padding(
         padding: EdgeInsets.only(bottom: bottomInset),

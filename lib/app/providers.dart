@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show LazyDatabase;
+import 'package:drift/drift.dart' show LazyDatabase, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -27,12 +27,34 @@ final Provider<SecureStore> secureStoreProvider =
 final Provider<SessionStore> sessionStoreProvider =
     Provider<SessionStore>((ref) => SessionStore(ref.watch(secureStoreProvider)));
 
-/// 本地数据库。
-final Provider<AppDatabase> databaseProvider = Provider<AppDatabase>((ref) {
-  final db = AppDatabase(_openConnection());
+const offlineWorkspace = 'offline';
+const legacyWorkspace = 'eizhu';
+
+class WorkspaceController extends Notifier<String> {
+  @override
+  String build() => offlineWorkspace;
+
+  void open(String workspace) => state = workspace;
+}
+
+final workspaceProvider = NotifierProvider<WorkspaceController, String>(
+  WorkspaceController.new,
+);
+
+final workspaceDatabaseProvider = Provider.family<AppDatabase, String>((
+  ref,
+  workspace,
+) {
+  // 每个空间使用独立的文件，同一个文件由唯一的 provider 实例管理。
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  final db = AppDatabase(_openConnection(workspace));
   ref.onDispose(db.close);
   return db;
 });
+
+final databaseProvider = Provider<AppDatabase>(
+  (ref) => ref.watch(workspaceDatabaseProvider(ref.watch(workspaceProvider))),
+);
 
 /// 业务条目仓库。
 final Provider<ItemRepository> itemRepositoryProvider =
@@ -76,6 +98,7 @@ final Provider<SyncEngine> syncEngineProvider = Provider<SyncEngine>((ref) {
     repo: ref.watch(itemRepositoryProvider),
     api: SyncApi(bundle.dio),
     session: ref.watch(sessionStoreProvider),
+    localOnly: ref.watch(workspaceProvider) == offlineWorkspace,
   );
   ref.onDispose(engine.stopPeriodicPolling);
   return engine;
@@ -91,15 +114,18 @@ final syncProgressProvider = StreamProvider<SyncProgress>((ref) {
   });
 });
 
-/// 同步生命周期：登录后启动（SSE + 周期兜底），注销后停止。
+/// 同步生命周期：首次接入确认后启动，退出账号时停止。
 class SyncCoordinator {
   final SyncEngine engine;
   final SseClient sse;
+  bool _stopped = false;
 
   SyncCoordinator({required this.engine, required SseClient sseClient})
       : sse = sseClient;
 
-  void start() {
+  Future<void> start() async {
+    final meta = await engine.db.ensureMeta();
+    if (_stopped || !meta.initialized) return;
     engine.resume();
     engine.startPeriodicPolling();
     sse.start();
@@ -107,6 +133,7 @@ class SyncCoordinator {
   }
 
   void stop() {
+    _stopped = true;
     engine.stopPeriodicPolling();
     sse.stop();
   }
@@ -116,9 +143,10 @@ final Provider<SyncCoordinator> syncCoordinatorProvider =
     Provider<SyncCoordinator>((ref) {
       final engine = ref.watch(syncEngineProvider);
       final bundle = ref.watch(apiBundleProvider);
+      final session = ref.watch(sessionStoreProvider);
       final sse = SseClient(
         dio: bundle.dio,
-        tokenProvider: () => ref.watch(sessionStoreProvider).accessToken(),
+        tokenProvider: session.accessToken,
         onWake: (_) => unawaited(engine.wakeInBackground()),
       );
       final coordinator = SyncCoordinator(engine: engine, sseClient: sse);
@@ -126,10 +154,10 @@ final Provider<SyncCoordinator> syncCoordinatorProvider =
       return coordinator;
     });
 
-LazyDatabase _openConnection() {
+LazyDatabase _openConnection(String workspace) {
   return LazyDatabase(() async {
     final dir = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dir.path, 'eizhu.sqlite3'));
+    final file = File(p.join(dir.path, '$workspace.sqlite3'));
     return NativeDatabase.createInBackground(file);
   });
 }

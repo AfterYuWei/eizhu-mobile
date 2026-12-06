@@ -28,6 +28,11 @@ class _SignedIn extends SessionController {
       const SessionStatus(authenticated: true, loaded: true);
 }
 
+class _Offline extends SessionController {
+  @override
+  SessionStatus build() => SessionStatus.anonymous;
+}
+
 class _Sessions extends SessionRegistry {
   final opened = <String>[];
 
@@ -64,14 +69,14 @@ ProfileEntity _profile(String id) => ProfileEntity(
 );
 
 void main() {
-  testWidgets('Pad 标签切换和窄屏保留原会话，手机终端继续可用', (tester) async {
+  testWidgets('未登录时可打开 Pad 终端，并在切换窄屏后保留会话', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1000, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final sessions = _Sessions();
     final container = ProviderContainer(
       overrides: [
-        sessionControllerProvider.overrideWith(_SignedIn.new),
+        sessionControllerProvider.overrideWith(_Offline.new),
         sessionRegistryProvider.overrideWith(() => sessions),
         profilesProvider.overrideWith(
           (ref) => Stream.value([
@@ -145,6 +150,13 @@ void main() {
     await tester.tap(find.byTooltip('服务器操作'));
     await tester.pumpAndSettle();
     expect(find.text('浏览文件'), findsOneWidget);
+    container.read(routerProvider).go('/login');
+    await tester.pumpAndSettle();
+    expect(find.text('登录 Eizhu'), findsOneWidget);
+    await tester.ensureVisible(find.text('继续离线使用'));
+    await tester.tap(find.text('继续离线使用'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsOneWidget);
   });
 
   testWidgets('手机悬浮底栏跟随点按、拖动和页面横滑，并避开键盘', (tester) async {
@@ -170,6 +182,7 @@ void main() {
         vaultsProvider.overrideWith((ref) => Stream.value(const [])),
         pendingCountProvider.overrideWith((ref) => Stream.value(0)),
         conflictCountProvider.overrideWith((ref) => Stream.value(0)),
+        syncInitializedProvider.overrideWith((ref) => Stream.value(true)),
         syncProgressProvider.overrideWith(
           (ref) => Stream.value(const SyncProgress(SyncPhase.complete)),
         ),

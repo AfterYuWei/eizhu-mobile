@@ -82,6 +82,14 @@ final StreamProvider<int> pendingCountProvider = StreamProvider<int>((ref) {
       .map((row) => row?.read(countExp) ?? 0);
 });
 
+final syncInitializedProvider = StreamProvider<bool>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db
+      .select(db.syncMetaRows)
+      .watchSingleOrNull()
+      .map((row) => row?.initialized ?? false);
+});
+
 VaultEntity _vaultOf(VaultRow r) {
   Credential? credential;
   try {

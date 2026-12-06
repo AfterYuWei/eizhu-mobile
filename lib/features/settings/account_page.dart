@@ -1,27 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/session.dart';
 import '../../core/ui/widgets.dart';
-import '../common/data_providers.dart';
 import 'settings_rows.dart';
 
 Future<void> confirmAccountLogout(BuildContext context, WidgetRef ref) async {
-  final pending = ref.read(pendingCountProvider).value;
-  final detail = switch (pending) {
-    null => '如有未上传修改，退出后会丢失。',
-    > 0 => '还有 $pending 条修改未上传，退出后会丢失。',
-    _ => '',
-  };
   final confirmed = await ezConfirmDialog(
     context,
     title: '退出登录',
-    message: '将清除本机的同步数据和凭据。$detail',
+    message: '将断开当前连接并返回离线空间。再次登录此账号可继续使用账号本地数据。',
     confirmLabel: '退出',
     danger: true,
   );
   if (confirmed && context.mounted) {
-    await ref.read(sessionControllerProvider.notifier).logout();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    try {
+      await ref.read(sessionControllerProvider.notifier).logout();
+      if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('无法清除登录状态，请重试')));
+      }
+    }
   }
 }
 
@@ -31,7 +34,6 @@ class AccountPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(pendingCountProvider);
     final session = ref.watch(sessionControllerProvider);
     final p = EizhuPalette.of(context);
 
@@ -67,12 +69,20 @@ class AccountPage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: EizhuTokens.spaceLg),
-            SettingsFieldRow(
-              title: '退出登录',
-              desc: '将清除本机所有同步数据与凭据',
-              danger: true,
-              onTap: () => confirmAccountLogout(context, ref),
-            ),
+            if (session.authenticated)
+              SettingsFieldRow(
+                title: '退出登录',
+                desc: '返回离线空间',
+                danger: true,
+                onTap: () => confirmAccountLogout(context, ref),
+              )
+            else ...[
+              SettingsFieldRow(title: '登录', onTap: () => context.go('/login')),
+              SettingsFieldRow(
+                title: '注册',
+                onTap: () => context.go('/register'),
+              ),
+            ],
           ],
         ),
       ),

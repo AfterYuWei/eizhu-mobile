@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/providers.dart';
-import '../../app/session.dart';
 import '../../core/models/entities.dart';
 import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
@@ -27,19 +26,15 @@ class ServersView extends ConsumerStatefulWidget {
 class _ServersViewState extends ConsumerState<ServersView> {
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(sessionControllerProvider);
-    if (!session.authenticated) {
-      return const Center(child: CircularProgressIndicator());
-    }
     final profileData = ref.watch(profilesProvider);
     final groupData = ref.watch(groupsProvider);
-    final profiles = profileData.value ?? const <ProfileEntity>[];
-    final groups = groupData.value ?? const <GroupEntity>[];
+    final profiles = profileData.asData?.value ?? const <ProfileEntity>[];
+    final groups = groupData.asData?.value ?? const <GroupEntity>[];
     final phase = profiles.isEmpty
-        ? ref.watch(syncProgressProvider).value?.phase
+        ? ref.watch(syncProgressProvider).asData?.value.phase
         : null;
-    if ((profileData.isLoading && profileData.value == null) ||
-        (groupData.isLoading && groupData.value == null)) {
+    if ((profileData.isLoading && profileData.asData?.value == null) ||
+        (groupData.isLoading && groupData.asData?.value == null)) {
       return const Center(child: CircularProgressIndicator());
     }
 

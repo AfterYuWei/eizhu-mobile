@@ -474,7 +474,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   Widget build(BuildContext context) {
     final terminalTheme = _terminalThemeOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final profiles = ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
+    final profiles =
+        ref.watch(profilesProvider).asData?.value ?? const <ProfileEntity>[];
     final profile = profiles.where((x) => x.id == widget.profileId).firstOrNull;
     final active = ref
         .watch(sessionRegistryProvider)

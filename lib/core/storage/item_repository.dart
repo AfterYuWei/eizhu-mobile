@@ -6,6 +6,8 @@ import '../models/entities.dart';
 import '../portable/portable_codec.dart';
 import 'database.dart';
 
+typedef LocalItem = ({ItemType type, String id, Object entity});
+
 /// 业务条目读写仓库：领域模型 ↔ drift 行，并生成 portable JSON。
 ///
 /// 所有写操作只改本地视图并入 outbox（由 SyncEngine 负责上传），这里不做网络。
@@ -88,6 +90,19 @@ class ItemRepository {
   }
 
   // ------------------------------------------------- 同步引擎用的行转换
+
+  Future<List<LocalItem>> listSyncItems() => db.transaction(
+    () async => [
+      for (final group in await listGroups())
+        (type: ItemType.group, id: group.id, entity: group),
+      for (final vault in await listVaults())
+        (type: ItemType.vault, id: vault.id, entity: vault),
+      for (final profile in await listProfiles())
+        (type: ItemType.profile, id: profile.id, entity: profile),
+      for (final snippet in await listSnippets())
+        (type: ItemType.snippet, id: snippet.id, entity: snippet),
+    ],
+  );
 
   /// 从 portable JSON 解出实体（同步 apply 路径）。墓碑不适用（抛异常）。
   Object decodePortable(ItemType type, String itemId, String portableJson) {

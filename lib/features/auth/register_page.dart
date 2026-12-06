@@ -126,12 +126,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     }
     await _run(() async {
       final bundle = ref.read(apiBundleProvider);
+      final session = ref.read(sessionControllerProvider.notifier);
+      await session.prepareLogin();
       final user = await bundle.authService.createAccount(
         email: _email.text.trim(),
         ticket: _ticket!,
         masterPassword: password,
       );
-      await ref.read(sessionControllerProvider.notifier).onLogin(user);
+      await session.onLogin(user);
     });
   }
 
@@ -286,9 +288,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   ),
                   if (_step == 0)
                     TextButton(
-                      onPressed: () => context.go('/login'),
+                      onPressed: _busy ? null : () => context.go('/login'),
                       child: const Text('已有账号？返回登录'),
                     ),
+                  TextButton(
+                    onPressed: _busy ? null : () => context.go('/'),
+                    child: const Text('继续离线使用'),
+                  ),
                 ],
               ),
             ),

@@ -18,8 +18,9 @@ class GroupDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profiles =
-        ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
-    final groups = ref.watch(groupsProvider).value ?? const <GroupEntity>[];
+        ref.watch(profilesProvider).asData?.value ?? const <ProfileEntity>[];
+    final groups =
+        ref.watch(groupsProvider).asData?.value ?? const <GroupEntity>[];
 
     final members = profiles.where((p) => p.groupId == group.id).toList();
     final childGroups = groups.where((g) => g.parentId == group.id).toList();

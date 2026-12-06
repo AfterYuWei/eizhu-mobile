@@ -74,10 +74,11 @@ class _TabletWorkspaceState extends ConsumerState<TabletWorkspace> {
   @override
   Widget build(BuildContext context) {
     final profiles =
-        ref.watch(profilesProvider).value ?? const <ProfileEntity>[];
-    final groups = ref.watch(groupsProvider).value ?? const <GroupEntity>[];
+        ref.watch(profilesProvider).asData?.value ?? const <ProfileEntity>[];
+    final groups =
+        ref.watch(groupsProvider).asData?.value ?? const <GroupEntity>[];
     final sessions = ref.watch(sessionRegistryProvider);
-    final phase = ref.watch(syncProgressProvider).value?.phase;
+    final phase = ref.watch(syncProgressProvider).asData?.value.phase;
     final palette = EizhuPalette.of(context);
     final terminalId = widget.terminalId;
     final filesId = widget.filesId;

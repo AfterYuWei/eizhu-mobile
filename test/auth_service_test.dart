@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -37,10 +38,7 @@ void main() {
     sessionStore = SessionStore(InMemorySecureStore());
     final dio = buildDio(
       session: sessionStore,
-      refresh: () async {
-        final service = AuthService(api: accountApi, sessionStore: sessionStore);
-        return service.refreshTokens();
-      },
+      refresh: () => auth.refreshTokens(),
       baseUrl: 'http://127.0.0.1:${server.port}',
     );
     accountApi = AccountApi(dio);
@@ -145,6 +143,19 @@ void main() {
       expect(await sessionStore.accessToken(), isNull);
       expect(await sessionStore.dek(), isNull);
     });
+
+    test('等待令牌轮换完成后撤销新令牌，不恢复本机登录状态', () async {
+      await auth.login(email: fake.email, masterPassword: fake.password);
+      final gate = fake.refreshGate = Completer<void>();
+      final rotating = auth.refreshTokens();
+      final logout = auth.logout();
+      expect(await auth.refreshTokens(), isNull);
+      gate.complete();
+      final tokens = await rotating;
+      await logout;
+      expect(fake.revokedRefreshToken, tokens!.refreshToken);
+      expect(await auth.restoreSession(), isNull);
+    });
   });
 }
 
@@ -164,6 +175,8 @@ class FakeAdmin {
   int tokenSeq = 0;
   String? validRefresh;
   String? validAccess;
+  Completer<void>? refreshGate;
+  String? revokedRefreshToken;
   bool tamperEnvelope = false;
 
   /// true 时 401 返回空 body（模拟 Spring Security 资源服务器的真实行为：
@@ -251,6 +264,7 @@ class FakeAdmin {
           await json(401, {'code': 'INVALID_REFRESH_TOKEN', 'message': 'no'});
           return;
         }
+        await refreshGate?.future;
         final (access, refresh) = _issue();
         await json(200, _tokens(access, refresh));
       case 'GET /api/auth/me':
@@ -293,6 +307,7 @@ class FakeAdmin {
         };
         await json(200, {'tokens': tokens, 'keys': registeredKeys});
       case 'POST /api/auth/logout':
+        revokedRefreshToken = data['refreshToken'] as String?;
         await json(200);
       default:
         await json(404, {'code': 'NOT_FOUND', 'message': 'no'});

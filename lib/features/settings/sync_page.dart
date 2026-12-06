@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/providers.dart';
+import '../../app/session.dart';
 import '../../core/models/entities.dart';
+import '../../core/storage/item_repository.dart';
 import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
@@ -22,15 +25,128 @@ String syncStatusLabel(SyncPhase phase, int? pending, int conflicts) {
   };
 }
 
-class SyncPage extends ConsumerWidget {
+class SyncPage extends ConsumerStatefulWidget {
   const SyncPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref.watch(pendingCountProvider).value;
-    final conflicts = ref.watch(conflictCountProvider).value ?? 0;
+  ConsumerState<SyncPage> createState() => _SyncPageState();
+}
+
+class _SyncPageState extends ConsumerState<SyncPage> {
+  SyncSetupPreview? _preview;
+  bool _includeOffline = true;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _runSetup({SyncSetupPreview? preview}) async {
+    final engine = ref.read(syncEngineProvider);
+    final coordinator = ref.read(syncCoordinatorProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _preview = null;
+    });
+    try {
+      if (preview == null) {
+        final offline = ItemRepository(
+          ref.read(workspaceDatabaseProvider(offlineWorkspace)),
+        );
+        final result = await engine.previewSetup(offline: offline);
+        if (mounted) setState(() => _preview = result);
+      } else {
+        await engine.confirmSetup(preview, includeOffline: _includeOffline);
+        await coordinator.start();
+      }
+    } on SyncBlockedException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      debugPrint('[sync] 首次接入失败: ${error.runtimeType}');
+      if (mounted) setState(() => _error = '无法完成同步设置，请检查网络后重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(sessionControllerProvider);
+    final initialized = session.authenticated
+        ? ref.watch(syncInitializedProvider)
+        : null;
+    if (initialized?.asData?.value != true || _busy) {
+      final preview = _preview;
+      return PopScope(
+        canPop: !_busy,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('云同步')),
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.all(EizhuTokens.spaceMd),
+              children: [
+                if (!session.authenticated)
+                  SettingsFieldRow(
+                    title: '登录后开启云同步',
+                    desc: '服务器、凭据、分组和片段已保存在离线空间。',
+                    onTap: () => context.go('/login'),
+                  )
+                else if (initialized?.hasError == true)
+                  const EzErrorBar('无法读取本机同步状态')
+                else if (initialized?.asData?.value == null)
+                  const Center(child: CircularProgressIndicator())
+                else ...[
+                  const SettingsFieldRow(
+                    title: '首次接入',
+                    desc: '预览本机和云端数据，确认后开启端到端加密同步。',
+                  ),
+                  if (_error != null) EzErrorBar(_error!),
+                  if (preview == null)
+                    EzBusyButton(
+                      label: '预览首次接入',
+                      busy: _busy,
+                      onPressed: () => _runSetup(),
+                    )
+                  else ...[
+                    SettingsFieldRow(
+                      title:
+                          '账号本地 ${preview.accountCount} 条 · 云端 ${preview.cloudCount} 条',
+                      desc: '双方都有不同版本的条目时，可在冲突列表中选择保留哪一份。',
+                    ),
+                    if (preview.offlineCount > 0)
+                      CheckboxListTile(
+                        value: _includeOffline,
+                        title: Text('合并离线空间 ${preview.offlineCount} 条数据'),
+                        subtitle: Text(
+                          preview.overlapCount == 0
+                              ? '离线空间中的原件会保留。'
+                              : '与账号本地重复的 ${preview.overlapCount} 条保留账号本地版本，离线原件会保留。',
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        onChanged: (value) =>
+                            setState(() => _includeOffline = value ?? false),
+                      ),
+                    EzBusyButton(
+                      label: '确认并开启同步',
+                      busy: _busy,
+                      onPressed: () => _runSetup(preview: preview),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _preview = null),
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final pending = ref.watch(pendingCountProvider).asData?.value;
+    final conflicts = ref.watch(conflictCountProvider).asData?.value ?? 0;
     final progress =
-        ref.watch(syncProgressProvider).value ??
+        ref.watch(syncProgressProvider).asData?.value ??
         const SyncProgress(SyncPhase.waiting);
     final lastSuccess = progress.lastSuccess;
     final label = syncStatusLabel(progress.phase, pending, conflicts);

@@ -37,15 +37,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _error = null;
     });
     try {
-      final user = await ref.read(apiBundleProvider).authService.login(
-            email: _email.text.trim(),
-            masterPassword: _password.text,
-          );
-      await ref.read(sessionControllerProvider.notifier).onLogin(user);
+      final session = ref.read(sessionControllerProvider.notifier);
+      final auth = ref.read(apiBundleProvider).authService;
+      await session.prepareLogin();
+      final user = await auth.login(
+        email: _email.text.trim(),
+        masterPassword: _password.text,
+      );
+      await session.onLogin(user);
     } on ApiError catch (e) {
-      setState(() => _error = _friendly(e));
+      if (mounted) setState(() => _error = _friendly(e));
     } catch (e) {
-      setState(() => _error = '登录失败：$e');
+      if (mounted) setState(() => _error = '登录失败：$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -129,6 +132,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     TextButton(
                       onPressed: _busy ? null : () => context.go('/register'),
                       child: const Text('没有账号？注册新账号'),
+                    ),
+                    TextButton(
+                      onPressed: _busy ? null : () => context.go('/'),
+                      child: const Text('继续离线使用'),
                     ),
                   ],
                 ),

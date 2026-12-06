@@ -37,6 +37,28 @@ class SyncProgress {
   final DateTime? lastSuccess;
 }
 
+class SyncSetupPreview {
+  SyncSetupPreview._({
+    required this._userId,
+    required this._generation,
+    required this._snapshot,
+    required this._offlineItems,
+    required this.accountCount,
+    required this.overlapCount,
+  });
+
+  final int _userId;
+  final int _generation;
+  final _SyncSnapshot _snapshot;
+  final List<LocalItem> _offlineItems;
+  final int accountCount;
+  final int overlapCount;
+  int get offlineCount => _offlineItems.length + overlapCount;
+  int get cloudCount => _snapshot.rows.where((row) => !row.wire.deleted).length;
+}
+
+typedef _SyncSnapshot = ({int cursor, int epoch, List<_ShadowCandidate> rows});
+
 /// 同步引擎：串行 Owner + cycle 状态机（移植桌面 sync/service.ts + repository.ts 的关键不变量）。
 ///
 /// 不变量：
@@ -50,11 +72,13 @@ class SyncEngine {
   final ItemRepository repo;
   final SyncApi api;
   final SessionStore session;
+  final bool localOnly;
 
   static const Uuid _uuid = Uuid();
 
   final progress = ValueNotifier(const SyncProgress(SyncPhase.waiting));
   Future<void>? _running;
+  Future<void>? _setupWork;
   bool _pending = false;
   bool _paused = false;
   Timer? _pollTimer;
@@ -64,13 +88,14 @@ class SyncEngine {
     required this.repo,
     required this.api,
     required this.session,
+    this.localOnly = false,
   });
 
   // ------------------------------------------------------------ 触发
 
   /// 请求一次同步（串行执行；进行中则记为待处理）。
   Future<void> wake() async {
-    if (_paused) return;
+    if (_paused || localOnly || _setupWork != null) return;
     final running = _running;
     if (running != null) {
       _pending = true;
@@ -102,6 +127,7 @@ class SyncEngine {
 
   Future<void> pause() async {
     _paused = true;
+    await _setupWork;
     final running = _running;
     if (running != null) {
       try {
@@ -138,19 +164,113 @@ class SyncEngine {
 
   // ------------------------------------------------------------ 主流程
 
+  Future<SyncSetupPreview> previewSetup({required ItemRepository offline}) =>
+      _runSetup(() async {
+        final dek = await session.dek();
+        final userId = await session.userId();
+        if (dek == null || userId == null) {
+          throw const SyncBlockedException('ACCOUNT_REQUIRED', '请重新登录账号');
+        }
+        final (meta, account, outbox) = await db.transaction(
+          () async => (
+            await db.ensureMeta(),
+            await repo.listSyncItems(),
+            await db.select(db.syncOutboxRows).get(),
+          ),
+        );
+        if (meta.initialized) {
+          throw const SyncBlockedException('SETUP_COMPLETE', '此账号已开启同步');
+        }
+        final accountIds = {
+          for (final item in account) (item.type.wire, item.id),
+          for (final queued in outbox) (queued.itemType, queued.itemId),
+        };
+        final offlineItems = await offline.listSyncItems();
+        final additions = offlineItems
+            .where((item) => !accountIds.contains((item.type.wire, item.id)))
+            .toList();
+        final caps = await api.capabilities();
+        if (!caps.keysReady) {
+          throw const SyncBlockedException('KEY_NOT_FOUND', '云端加密密钥尚未就绪');
+        }
+        await api.registerDevice(meta.deviceId);
+        final snapshot = await _readSnapshot(dek: dek, userId: userId);
+        return SyncSetupPreview._(
+          userId: userId,
+          generation: meta.generation,
+          snapshot: snapshot,
+          offlineItems: additions,
+          accountCount: account.length,
+          overlapCount: offlineItems.length - additions.length,
+        );
+      });
+
+  Future<void> confirmSetup(
+    SyncSetupPreview preview, {
+    required bool includeOffline,
+  }) => _runSetup(() async {
+    final userId = await session.userId();
+    final snapshot = preview._snapshot;
+    final head = await api.capabilities();
+    if (userId != preview._userId ||
+        head.seq != snapshot.cursor ||
+        head.epoch != snapshot.epoch) {
+      throw const SyncBlockedException('PREVIEW_CHANGED', '云端或账号已变化，请重新预览');
+    }
+    _setPhase(SyncPhase.initial);
+    try {
+      await db.transaction(() async {
+        final meta = await db.ensureMeta();
+        if (meta.initialized || meta.generation != preview._generation) {
+          throw const SyncBlockedException(
+            'PREVIEW_CHANGED',
+            '账号本地数据已变化，请重新预览',
+          );
+        }
+        if (includeOffline) {
+          for (final item in preview._offlineItems) {
+            await queueLocalEdit(
+              type: item.type,
+              itemId: item.id,
+              entity: item.entity,
+            );
+          }
+        }
+        for (final row in snapshot.rows) {
+          await _applyRemoteRow(row);
+        }
+        await _recordSnapshot(snapshot);
+      });
+    } finally {
+      _setPhase(SyncPhase.waiting);
+    }
+  });
+
+  Future<T> _runSetup<T>(Future<T> Function() action) async {
+    if (_paused || localOnly || _setupWork != null) {
+      throw const SyncBlockedException('SETUP_UNAVAILABLE', '当前无法设置云同步');
+    }
+    final done = Completer<void>();
+    _setupWork = done.future;
+    try {
+      return await action();
+    } finally {
+      _setupWork = null;
+      done.complete();
+    }
+  }
+
   Future<void> _cycle() async {
     final dek = await session.dek();
     final userId = await session.userId();
     if (dek == null || userId == null) return; // 无会话，不工作。
     final current = await db.ensureMeta();
+    if (!current.initialized) return; // 首次接入由用户确认。
     final successKey = 'sync.last_success.$userId';
     final previous =
         progress.value.lastSuccess ??
         DateTime.tryParse(await session.store.read(successKey) ?? '');
-    progress.value = SyncProgress(
-      current.initialized ? SyncPhase.syncing : SyncPhase.initial,
-      lastSuccess: previous,
-    );
+    progress.value = SyncProgress(SyncPhase.syncing, lastSuccess: previous);
 
     // 1. 先恢复冻结请求（提交结果未知时按 requestId 查询）。
     final frozen = await _loadFrozen();
@@ -164,22 +284,9 @@ class SyncEngine {
 
     // 2. 协议状态与设备登记。
     final caps = await api.capabilities();
-    if (caps.epoch != current.epoch && current.initialized) {
+    if (caps.epoch != current.epoch) {
       // 云端已被整体替换：重新快照，保留本地未上传改动。
-      await _pullSnapshot(
-        dek: dek,
-        userId: userId,
-        targetSeq: caps.seq,
-        targetEpoch: caps.epoch,
-      );
-    } else if (!current.initialized) {
-      await api.registerDevice(current.deviceId);
-      await _pullSnapshot(
-        dek: dek,
-        userId: userId,
-        targetSeq: caps.seq,
-        targetEpoch: caps.epoch,
-      );
+      await _pullSnapshot(dek: dek, userId: userId);
     } else {
       final pulled = await _pullChanges(dek: dek, userId: userId);
       final refreshed = await db.ensureMeta();
@@ -242,56 +349,69 @@ class SyncEngine {
   Future<void> _pullSnapshot({
     required List<int> dek,
     required int userId,
-    required int targetSeq,
-    required int targetEpoch,
+  }) async {
+    final snapshot = await _readSnapshot(dek: dek, userId: userId);
+    await db.transaction(() async {
+      for (final row in snapshot.rows) {
+        await _applyRowToBusiness(row.wire, row.portableJson, repo);
+        await _upsertShadow(
+          row.wire,
+          row.portableJson,
+          row.epoch,
+          generation: 0,
+        );
+      }
+      await _recordSnapshot(snapshot);
+    });
+  }
+
+  Future<_SyncSnapshot> _readSnapshot({
+    required List<int> dek,
+    required int userId,
   }) async {
     final snapshot = await api.createSnapshot();
+    if (snapshot.count < 0 || snapshot.count > 200000) {
+      throw const SyncBlockedException('SYNC_LIMIT', '云端快照条目数量超限');
+    }
     final rows = <_ShadowCandidate>[];
+    final seen = <(ItemType, String)>{};
     var offset = 0;
-    var pageCount = 0;
+    var payloadSize = 0;
     while (true) {
       final page = await api.snapshotPage(snapshot.snapshotId, offset);
+      if (page.offset != offset + page.items.length ||
+          page.offset > snapshot.count ||
+          page.hasMore != (page.offset < snapshot.count) ||
+          (page.hasMore && page.items.isEmpty)) {
+        throw const SyncBlockedException('SYNC_PROTOCOL', '云端快照分页无效');
+      }
       for (final wire in page.items) {
+        if (!seen.add((wire.itemType, wire.itemId)) ||
+            (wire.epoch ?? snapshot.epoch) > snapshot.epoch) {
+          throw const SyncBlockedException('SYNC_PROTOCOL', '云端快照条目重复或代次无效');
+        }
+        payloadSize += wire.payload.length;
+        if (payloadSize > 50 * 1024 * 1024) {
+          throw const SyncBlockedException('SYNC_LIMIT', '云端快照超过 50 MiB');
+        }
         final portableJson = await _decryptWire(wire,
             dek: dek, userId: userId, defaultEpoch: snapshot.epoch);
         rows.add(_ShadowCandidate(wire: wire, portableJson: portableJson, epoch: wire.epoch ?? snapshot.epoch));
       }
       if (!page.hasMore) break;
       offset = page.offset;
-      if (++pageCount > 10000) {
-        throw const SyncBlockedException('SNAPSHOT_LOOP', '快照分页异常');
-      }
     }
-    await _applySnapshot(rows,
-        cursor: snapshot.seq, epoch: snapshot.epoch, userId: userId);
+    return (cursor: snapshot.seq, epoch: snapshot.epoch, rows: rows);
   }
 
-  Future<void> _applySnapshot(
-    List<_ShadowCandidate> rows, {
-    required int cursor,
-    required int epoch,
-    required int userId,
-  }) async {
-    final deviceId = (await db.ensureMeta()).deviceId;
-    await db.transaction(() async {
-      for (final row in rows) {
-        await _applyRowToBusiness(row.wire, row.portableJson, repo);
-        await _upsertShadow(row.wire, row.portableJson, row.epoch, generation: 0);
-      }
-      await (db.update(db.syncMetaRows)..where((t) => t.id.equals(0))).write(
+  Future<int> _recordSnapshot(_SyncSnapshot snapshot) =>
+      (db.update(db.syncMetaRows)..where((t) => t.id.equals(0))).write(
         SyncMetaRowsCompanion(
-          cursor: Value(cursor),
-          epoch: Value(epoch),
+          cursor: Value(snapshot.cursor),
+          epoch: Value(snapshot.epoch),
           initialized: const Value(true),
         ),
       );
-      _touchDeviceId(deviceId);
-    });
-  }
-
-  void _touchDeviceId(String deviceId) {
-    // deviceId 已在 ensureMeta 中持久化；占位以保持事务语义清晰。
-  }
 
   // ---------------------------------------------------- 增量拉取
 
@@ -315,7 +435,7 @@ class SyncEngine {
           }
           if (batch.epoch != meta.epoch) {
             // 云端被整体替换：重新快照。
-            await _pullSnapshot(dek: dek, userId: userId, targetSeq: fixedUntil, targetEpoch: batch.epoch);
+            await _pullSnapshot(dek: dek, userId: userId);
             return false;
           }
           await _applyBatch(batch, dek: dek, userId: userId);
@@ -330,8 +450,7 @@ class SyncEngine {
     } on ApiError catch (e) {
       if (e.code == 'CURSOR_EXPIRED') {
         // 增量已清理：获取全量快照，不猜测缺失序号。
-        final caps = await api.capabilities();
-        await _pullSnapshot(dek: dek, userId: userId, targetSeq: caps.seq, targetEpoch: caps.epoch);
+        await _pullSnapshot(dek: dek, userId: userId);
         return false;
       }
       rethrow;
@@ -352,7 +471,7 @@ class SyncEngine {
     }
     await db.transaction(() async {
       for (final row in decrypted) {
-        await _applyRemoteRow(row, userId: userId);
+        await _applyRemoteRow(row);
       }
       await (db.update(db.syncMetaRows)..where((t) => t.id.equals(0))).write(
         SyncMetaRowsCompanion(cursor: Value(batch.seq)),
@@ -361,7 +480,7 @@ class SyncEngine {
   }
 
   /// 应用远端行：幂等校验、rebase、冲突识别。
-  Future<void> _applyRemoteRow(_ShadowCandidate row, {required int userId}) async {
+  Future<void> _applyRemoteRow(_ShadowCandidate row) async {
     final identityType = row.wire.itemType;
     final identityId = row.wire.itemId;
 
@@ -643,6 +762,14 @@ class SyncEngine {
     required String itemId,
     Object? entity, // null 表示删除（墓碑）
   }) async {
+    if (localOnly) {
+      if (entity == null) {
+        await repo.removeEntity(type, itemId);
+      } else {
+        await repo.upsertEntity(type, entity);
+      }
+      return;
+    }
     final deleted = entity == null;
     final portableJson = deleted ? 'null' : repo.encodePortable(type, entity);
     await db.transaction(() async {

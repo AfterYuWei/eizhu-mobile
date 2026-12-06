@@ -75,7 +75,7 @@ class SnippetRows extends Table {
 
 // --------------------------------------------------------------- 同步表
 
-/// 同步元状态（单行，id=0）。deviceId 与账号无关，注销不清除。
+/// 账号空间的同步元状态（单行，id=0）。
 class SyncMetaRows extends Table {
   IntColumn get id => integer()();
   TextColumn get deviceId => text()();
@@ -164,7 +164,7 @@ class AppDatabase extends _$AppDatabase {
   int get schemaVersion => 1;
 
   /// 生成持久化 deviceId（首次调用创建）。
-  Future<String> ensureDeviceId() async {
+  Future<String> ensureDeviceId() => transaction(() async {
     final row = await select(syncMetaRows).getSingleOrNull();
     if (row != null && row.deviceId.isNotEmpty) return row.deviceId;
     final id = const Uuid().v4();
@@ -178,7 +178,7 @@ class AppDatabase extends _$AppDatabase {
           .write(SyncMetaRowsCompanion(deviceId: Value(id)));
     }
     return id;
-  }
+  });
 
   /// 读取同步元状态（无则初始化 deviceId）。
   Future<SyncMetaRow> ensureMeta() async {
@@ -188,30 +188,5 @@ class AppDatabase extends _$AppDatabase {
       row = await select(syncMetaRows).getSingle();
     }
     return row;
-  }
-
-  /// 注销：清除所有业务与同步数据，仅保留 deviceId。
-  Future<String> wipeForLogout() async {
-    final meta = await ensureMeta();
-    await transaction(() async {
-      await delete(groupRows).go();
-      await delete(vaultRows).go();
-      await delete(profileRows).go();
-      await delete(snippetRows).go();
-      await delete(syncShadowRows).go();
-      await delete(syncOutboxRows).go();
-      await delete(syncFrozenRows).go();
-      await delete(syncConflictRows).go();
-      await (update(syncMetaRows)..where((t) => t.id.equals(0))).write(
-        SyncMetaRowsCompanion(
-          userId: const Value(null),
-          cursor: const Value(0),
-          epoch: const Value(1),
-          initialized: const Value(false),
-          generation: const Value(0),
-        ),
-      );
-    });
-    return meta.deviceId;
   }
 }

@@ -31,17 +31,6 @@ void main() {
         reason: 'deviceId 应为 UUID v4: $first',
       );
     });
-
-    test('注销清空业务与同步数据但保留 deviceId', () async {
-      final deviceId = await db.ensureDeviceId();
-      await repo.upsertEntity(
-        ItemType.group,
-        const GroupEntity(id: 'g1', name: '分组', icon: '', sortOrder: 0, createdAt: ''),
-      );
-      final before = await db.wipeForLogout();
-      expect(before, deviceId);
-      expect(await repo.listGroups(), isEmpty);
-    });
   });
 
   group('条目仓库往返', () {

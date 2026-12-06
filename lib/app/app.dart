@@ -6,6 +6,7 @@ import '../core/settings/app_settings.dart';
 import '../core/ui/tokens.dart';
 import '../core/ui/theme.dart';
 import 'router.dart';
+import 'session.dart';
 
 /// 应用根，应用设备或用户选择的浅色与深色主题。
 class EizhuApp extends ConsumerWidget {
@@ -15,6 +16,7 @@ class EizhuApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(appSettingsProvider).themeMode;
+    final loaded = ref.watch(sessionControllerProvider.select((s) => s.loaded));
     return MaterialApp.router(
       title: 'Eizhu',
       debugShowCheckedModeBanner: false,
@@ -39,7 +41,11 @@ class EizhuApp extends ConsumerWidget {
                 ? Brightness.light
                 : Brightness.dark,
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: loaded
+              ? child ?? const SizedBox.shrink()
+              : const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                ),
         );
       },
     );
