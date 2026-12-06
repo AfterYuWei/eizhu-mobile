@@ -3,6 +3,7 @@ name: Mobile CI
 'on':
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   FLUTTER_VERSION: '3.47.9'
@@ -50,8 +51,10 @@ jobs:
             'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
 
       - run: flutter build apk --debug --no-pub
+        if: github.event_name != 'push' || github.ref_type != 'tag'
 
       - name: Upload debug APK
+        if: github.event_name != 'push' || github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eizhu-mobile-debug-apk
@@ -59,6 +62,48 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+      - name: Build signed release APK
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Use a version tag in the format vMAJOR.MINOR.PATCH.'
+            exit 1
+          fi
+          for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!secret}" ]]; then
+              echo "::error::Configure the $secret repository secret to sign the release APK."
+              exit 1
+            fi
+          done
+
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/eizhu-release.jks"
+          umask 077
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+
+          flutter build apk --release --no-pub \
+            --build-name "${GITHUB_REF_NAME#v}" --build-number "$GITHUB_RUN_NUMBER"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          mv -- "$apk" "build/app/outputs/flutter-apk/eizhu-mobile-android-$GITHUB_REF_NAME.apk"
+
+      - name: Upload release APK
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eizhu-mobile-release-apk
+          path: build/app/outputs/flutter-apk/eizhu-mobile-android-${{ github.ref_name }}.apk
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
 
   ios:
     name: Build unsigned iOS app
@@ -81,3 +126,38 @@ jobs:
       - run: xcodebuild -version
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ios --debug --no-codesign --no-pub
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [android, ios]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: eizhu-mobile-release-apk
+          path: release
+
+      - name: Publish Android APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          asset="eizhu-mobile-android-$GITHUB_REF_NAME.apk"
+          apk="release/$asset"
+          test -s "$apk"
+          if existing_release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets); then
+            if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset and .state == "uploaded")' <<< "$existing_release" > /dev/null; then
+              gh release upload "$GITHUB_REF_NAME" "$apk"
+            fi
+            if jq -e '.isDraft' <<< "$existing_release" > /dev/null; then
+              gh release edit "$GITHUB_REF_NAME" --draft=false
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" \
+              --verify-tag --title "Eizhu Mobile $GITHUB_REF_NAME" --generate-notes
+          fi

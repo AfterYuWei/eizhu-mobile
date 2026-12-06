@@ -65,6 +65,19 @@ iOS 使用 SwiftPM 管理插件。如果本机禁用了 Flutter 的 SwiftPM，�
 
 推送到 `main`、提交面向 `main` 的 Pull Request，或在 Actions 手动触发时，运行 [Mobile CI](.github/workflows/ci.yml)。Linux 执行 Flutter 静态分析、测试与 Android 调试构建，APK 可从工作流运行页的 `eizhu-mobile-debug-apk` 产物下载，保留 7 天。macOS 验证基于 SwiftPM 的 iOS 无签名构建。CI 使用锁文件解析依赖。
 
+### GitHub Release
+
+在仓库的 Settings → Secrets and variables → Actions 配置 Android 签名。各版本使用同一份签名密钥，以便用户覆盖升级。
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Android 签名密钥库文件的 Base64 内容 |
+| `ANDROID_KEYSTORE_PASSWORD` | 密钥库密码 |
+| `ANDROID_KEY_ALIAS` | 签名密钥别名 |
+| `ANDROID_KEY_PASSWORD` | 签名密钥密码 |
+
+将 `v1.0.0` 这类 `vMAJOR.MINOR.PATCH` 标签推送到 GitHub。Android 和 iOS 检查通过后，工作流自动发布 [GitHub Release](https://github.com/AfterYuWei/eizhu-mobile/releases)，附上签名后的通用 Android APK，例如 `eizhu-mobile-android-v1.0.0.apk`。APK 版本名取自标签，版本号取自 Actions 运行编号。iOS 当前验证无签名构建，真机 IPA 需要单独配置 Apple 分发签名。
+
 ## 联调清单（对应 API.md §11）
 
 上线前逐项确认：
