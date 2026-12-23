@@ -4,6 +4,7 @@ import 'package:eizhu_mobile/app/providers.dart';
 import 'package:eizhu_mobile/app/router.dart';
 import 'package:eizhu_mobile/app/session.dart';
 import 'package:eizhu_mobile/core/models/entities.dart';
+import 'package:eizhu_mobile/core/storage/item_repository.dart';
 import 'package:eizhu_mobile/core/storage/secure_store.dart';
 import 'package:eizhu_mobile/core/sync/sync_engine.dart';
 import 'package:eizhu_mobile/core/ui/widgets.dart';
@@ -31,6 +32,15 @@ class _SignedIn extends SessionController {
 class _Offline extends SessionController {
   @override
   SessionStatus build() => SessionStatus.anonymous;
+}
+
+class _VaultRepository extends Fake implements ItemRepository {
+  _VaultRepository(this.lookup);
+
+  final Future<VaultEntity?> Function(String) lookup;
+
+  @override
+  Future<VaultEntity?> getVault(String id) => lookup(id);
 }
 
 class _Sessions extends SessionRegistry {
@@ -69,6 +79,61 @@ ProfileEntity _profile(String id) => ProfileEntity(
 );
 
 void main() {
+  group('SSH 引用凭据', () {
+    Future<SessionRegistry> registry(
+      Future<VaultEntity?> Function(String) lookup,
+    ) async {
+      final profile = _profile('server')
+          .copyWith(authType: AuthType.vault, vaultId: 'key');
+      final container = ProviderContainer.test(
+        overrides: [
+          secureStoreProvider.overrideWithValue(InMemorySecureStore()),
+          profilesProvider.overrideWith((ref) => Stream.value([profile])),
+          itemRepositoryProvider.overrideWithValue(_VaultRepository(lookup)),
+        ],
+      );
+      container.listen(profilesProvider, (_, _) {});
+      await container.read(profilesProvider.future);
+      return container.read(sessionRegistryProvider.notifier);
+    }
+
+    test('首次连接等待凭据加载后再检查私钥', () async {
+      // 缺少私钥使认证在本地结束，避免发起网络连接。
+      final sessions = await registry(
+        (id) async => id != 'key'
+            ? null
+            : const VaultEntity(
+                id: 'key',
+                name: 'test',
+                type: VaultType.privateKey,
+                username: 'ops',
+                remark: '',
+                fingerprint: '',
+                createdAt: '',
+                updatedAt: '',
+              ),
+      );
+      final opening = sessions.open('server');
+      expect(sessions.get('server')?.status, SshSessionStatus.connecting);
+      await opening;
+      expect(sessions.get('server')?.error, '凭据缺少私钥');
+    });
+
+    test('加载完成后未匹配到 ID 才提示不存在', () async {
+      final sessions = await registry((_) async => null);
+      await sessions.open('server');
+      expect(sessions.get('server')?.error, '引用的凭据不存在');
+    });
+
+    test('凭据读取异常提示重试', () async {
+      final sessions = await registry(
+        (_) async => throw StateError('read failed'),
+      );
+      await sessions.open('server');
+      expect(sessions.get('server')?.error, '凭据加载失败，请重试');
+    });
+  });
+
   testWidgets('未登录时可打开 Pad 终端，并在切换窄屏后保留会话', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1000, 760));

@@ -166,8 +166,25 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     unawaited(session.done.then((_) => _markClosed(profileId, session)));
 
     try {
-      // 解析认证材料（vault 类型需加载对应凭据）。
-      final auth = _resolveAuth(profile);
+      VaultEntity? vault;
+      final vaultId = profile.vaultId;
+      if (profile.authType == AuthType.vault && vaultId != null) {
+        final workspace = ref.read(workspaceProvider);
+        try {
+          vault = await ref.read(itemRepositoryProvider).getVault(vaultId);
+        } catch (error) {
+          debugPrint('[ssh] vaults unavailable: ${error.runtimeType}');
+          throw const SshConnectException('凭据加载失败，请重试');
+        }
+        if (!ref.mounted || !identical(_entries[profileId]?.session, session)) {
+          return;
+        }
+        if (ref.read(workspaceProvider) != workspace) {
+          await close(profileId);
+          return;
+        }
+      }
+      final auth = resolveSshAuth(profile, vault: vault);
       await session.connect(
         host: profile.host,
         port: profile.port,
@@ -222,11 +239,17 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     final profiles =
         ref.read(profilesProvider).asData?.value ?? const <ProfileEntity>[];
     final latest = profiles.where((p) => p.id == profileId).firstOrNull;
-    if (latest == null || !isAutoManagedServerIcon(latest.icon) || latest.icon == key) {
+    if (latest == null ||
+        !isAutoManagedServerIcon(latest.icon) ||
+        latest.icon == key) {
       return;
     }
     try {
-      await ItemMutations.updateDetectedIcon(ref.read(syncEngineProvider), latest, key);
+      await ItemMutations.updateDetectedIcon(
+        ref.read(syncEngineProvider),
+        latest,
+        key,
+      );
     } catch (e) {
       debugPrint('[ssh] icon persist failed: $e');
     }
@@ -269,17 +292,9 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
       (e) => e.copyWith(
         status: SshSessionStatus.closed,
         error: e.error ?? '连接已断开',
-        clearStage: true));
-  }
-
-  SshAuth _resolveAuth(ProfileEntity profile) {
-    if (profile.authType == AuthType.vault) {
-      final vaults =
-          ref.read(vaultsProvider).asData?.value ?? const <VaultEntity>[];
-      final vault = vaults.where((v) => v.id == profile.vaultId).firstOrNull;
-      return resolveSshAuth(profile, vault: vault);
-    }
-    return resolveSshAuth(profile);
+        clearStage: true,
+      ),
+    );
   }
 
   Future<void> _disposeEntry(ActiveSession entry) async {
@@ -287,7 +302,10 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
     await entry.session.dispose();
   }
 
-  void _patch(String profileId, ActiveSession Function(ActiveSession) transform) {
+  void _patch(
+    String profileId,
+    ActiveSession Function(ActiveSession) transform,
+  ) {
     final entry = _entries[profileId];
     if (entry == null) return;
     _entries[profileId] = transform(entry);
@@ -300,5 +318,6 @@ class SessionRegistry extends Notifier<List<ActiveSession>> {
   }
 }
 
-final NotifierProvider<SessionRegistry, List<ActiveSession>> sessionRegistryProvider =
+final NotifierProvider<SessionRegistry, List<ActiveSession>>
+sessionRegistryProvider =
     NotifierProvider<SessionRegistry, List<ActiveSession>>(SessionRegistry.new);
