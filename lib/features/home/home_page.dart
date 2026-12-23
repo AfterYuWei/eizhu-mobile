@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,7 @@ import '../credentials/vaults_view.dart';
 import '../servers/servers_view.dart';
 import '../sessions/sessions_view.dart';
 import '../settings/settings_view.dart';
+import 'ios_home_tab_bar.dart';
 import 'phone_navigation_dock.dart';
 
 /// 窄屏主页，底部导航与横滑共用页面状态。
@@ -142,6 +144,13 @@ class _HomePageState extends ConsumerState<HomePage> {
       ),
       bottomNavigationBar: keyboardVisible
           ? null
+          : !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+          ? IosHomeTabBar(
+              labels: [for (final tab in _destinations) tab.label],
+              selectedIndex: _tab,
+              onSelected: _goTo,
+              brightness: Theme.of(context).brightness,
+            )
           : PhoneNavigationDock(
               destinations: _destinations,
               selectedIndex: _tab,

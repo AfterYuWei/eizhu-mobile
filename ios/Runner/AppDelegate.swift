@@ -13,6 +13,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let tabs = engineBridge.pluginRegistry.registrar(forPlugin: "EizhuHomeTabs") {
+      tabs.register(HomeTabBarFactory(messenger: tabs.messenger()), withId: HomeTabBarFactory.name)
+    }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "EizhuFiles") else { return }
     let channel = FlutterMethodChannel(name: "eizhu/files", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
