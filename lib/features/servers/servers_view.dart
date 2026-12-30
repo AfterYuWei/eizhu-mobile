@@ -9,6 +9,7 @@ import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
 import '../common/mutations.dart';
+import 'group_sheet.dart';
 import 'profile_edit_page.dart';
 import 'server_card.dart';
 
@@ -45,12 +46,23 @@ class _ServersViewState extends ConsumerState<ServersView> {
         final q = query.toLowerCase();
         void addServer() => _openEditor(context, groups);
 
-        // 未分组服务器直接显示在首页；有分组的点进分组卡再选。
+        // 未分组或原分组已删除的服务器直接显示在首页；有分组的点进分组卡再选。
+        final groupIds = {for (final g in groups) g.id};
         final ungrouped = profiles
-            .where((p) => p.groupId == null || p.groupId!.isEmpty)
+            .where(
+              (p) =>
+                  p.groupId == null ||
+                  p.groupId!.isEmpty ||
+                  !groupIds.contains(p.groupId),
+            )
             .toList();
         final rootGroups = groups
-            .where((g) => g.parentId == null || g.parentId!.isEmpty)
+            .where(
+              (g) =>
+                  g.parentId == null ||
+                  g.parentId!.isEmpty ||
+                  !groupIds.contains(g.parentId),
+            )
             .toList();
         final empty = rootGroups.isEmpty && ungrouped.isEmpty;
 
@@ -95,10 +107,22 @@ class _ServersViewState extends ConsumerState<ServersView> {
                   icon: LucideIcons.server,
                   title: '暂无服务器',
                   message: '添加第一台主机，开始使用 SSH。',
-                  action: FilledButton.icon(
-                    onPressed: addServer,
-                    icon: const Icon(LucideIcons.plus, size: 18),
-                    label: const Text('新服务器'),
+                  action: Wrap(
+                    spacing: EizhuTokens.spaceXs,
+                    runSpacing: EizhuTokens.spaceXs,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: addServer,
+                        icon: const Icon(LucideIcons.plus, size: 18),
+                        label: const Text('新服务器'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => showGroupEditSheet(context),
+                        icon: const Icon(LucideIcons.folderPlus, size: 17),
+                        label: const Text('新分组'),
+                      ),
+                    ],
                   ),
                 );
         } else {

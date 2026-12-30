@@ -22,7 +22,10 @@ const String autoServerIconPrefix = 'os-';
 /// 桌面端同款规则：默认键、空值与 `os-` 前缀都由连接检测管理，
 /// 后续连接可能刷新；手动选择的语义图标永不覆盖。
 bool isAutoManagedServerIcon(String? icon) =>
-    icon == null || icon.isEmpty || icon == defaultServerIcon || icon.startsWith(autoServerIconPrefix);
+    icon == null ||
+    icon.isEmpty ||
+    icon == defaultServerIcon ||
+    icon.startsWith(autoServerIconPrefix);
 
 /// 语义图标 + 旧键兜底（windows 无品牌字形，桌面端注册表亦无）。
 const Map<String, IconData> _semanticIcons = {
@@ -45,6 +48,37 @@ const Map<String, IconData> _semanticIcons = {
   // 旧版移动端键名兜底。
   'windows': LucideIcons.appWindow,
 };
+
+/// 供编辑页手动选择的语义图标（键名与桌面端 `serverIcons.tsx` 一致）。
+const List<(String key, String label)> selectableServerIcons = [
+  ('server', '服务器'),
+  ('terminal', '终端'),
+  ('database', '数据库'),
+  ('cloud', '云主机'),
+  ('harddrive', '存储 / NAS'),
+  ('cpu', '计算节点'),
+  ('globe', '公网 / Web'),
+  ('container', '容器'),
+  ('network', '网络'),
+  ('router', '路由器'),
+  ('shield', '安全 / 堡垒'),
+  ('layers', '集群'),
+  ('gauge', '监控'),
+  ('server-cog', '运维'),
+  ('box', '沙箱'),
+  ('memory', '缓存'),
+];
+
+String serverIconLabel(String? key) {
+  if (key == null || key.isEmpty) return '自动识别';
+  if (key.startsWith(autoServerIconPrefix)) {
+    return '自动识别 (${key.substring(autoServerIconPrefix.length)})';
+  }
+  for (final (k, label) in selectableServerIcons) {
+    if (k == key) return label;
+  }
+  return key;
+}
 
 /// 旧键 → 注册表键（cloud/windows 本身是键，无需别名）。
 const Map<String, String> _legacyAliases = {
@@ -189,8 +223,14 @@ class _UiPathBuilder extends PathProxy {
   void lineTo(double x, double y) => path.lineTo(x, y);
 
   @override
-  void cubicTo(double x1, double y1, double x2, double y2, double x3, double y3) =>
-      path.cubicTo(x1, y1, x2, y2, x3, y3);
+  void cubicTo(
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    double x3,
+    double y3,
+  ) => path.cubicTo(x1, y1, x2, y2, x3, y3);
 }
 
 /// SVG path 数据 → ui.Path（弧/二次曲线由 SvgPathNormalizer 归一为三次贝塞尔）。

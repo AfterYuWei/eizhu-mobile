@@ -13,8 +13,11 @@ import '../common/data_providers.dart';
 import '../common/mutations.dart';
 import '../credentials/vaults_view.dart';
 import '../files/sftp_page.dart';
+import '../servers/group_sheet.dart';
 import '../servers/profile_edit_page.dart';
+import '../servers/quick_connect_sheet.dart';
 import '../servers/server_icons.dart';
+import '../servers/ssh_config_import.dart';
 import '../settings/settings_view.dart';
 import '../terminal/session_registry.dart';
 import '../terminal/terminal_page.dart';
@@ -183,6 +186,33 @@ class _TabletWorkspaceState extends ConsumerState<TabletWorkspace> {
                               '服务器',
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
+                          ),
+                          IconButton.filledTonal(
+                            tooltip: '快速连接',
+                            icon: const Icon(LucideIcons.zap, size: 17),
+                            onPressed: () => showQuickConnectSheet(context),
+                          ),
+                          const SizedBox(width: 4),
+                          PopupMenuButton<String>(
+                            tooltip: '更多操作',
+                            onSelected: (value) {
+                              if (value == 'group') {
+                                showGroupEditSheet(context);
+                              } else if (value == 'import') {
+                                showSshConfigImportSheet(context);
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'group',
+                                child: Text('新建分组'),
+                              ),
+                              PopupMenuItem(
+                                value: 'import',
+                                child: Text('导入 SSH Config'),
+                              ),
+                            ],
+                            icon: const Icon(LucideIcons.ellipsis, size: 18),
                           ),
                           IconButton.filledTonal(
                             tooltip: '新服务器',
