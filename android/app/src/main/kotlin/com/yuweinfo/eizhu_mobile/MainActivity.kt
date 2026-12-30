@@ -8,17 +8,21 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
 
 class MainActivity : FlutterActivity() {
     private val exportRequestCode = 27134
+    private val pickRequestCode = 27135
     private var exportSource: File? = null
     private var exportResult: MethodChannel.Result? = null
+    private var pickResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,40 +48,102 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eizhu/files")
             .setMethodCallHandler { call, result ->
-                if (call.method != "export") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                if (exportResult != null) {
-                    result.error("busy", "An export is already in progress", null)
-                    return@setMethodCallHandler
-                }
-                try {
-                    val source = File(call.argument<String>("source") ?: "").canonicalFile
-                    if (!source.isFile || source.parentFile?.parentFile != cacheDir.canonicalFile ||
-                        source.parentFile?.name?.startsWith("eizhu-sftp-") != true) {
-                        result.error("source", "Invalid export source", null)
-                        return@setMethodCallHandler
-                    }
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/octet-stream"
-                        putExtra(Intent.EXTRA_TITLE, source.name)
-                    }
-                    exportSource = source
-                    exportResult = result
-                    startActivityForResult(intent, exportRequestCode)
-                } catch (error: Exception) {
-                    exportSource = null
-                    exportResult = null
-                    result.error("export", "Could not open the file picker", null)
+                when (call.method) {
+                    "export" -> handleExport(call.argument<String>("source"), result)
+                    "pick" -> handlePick(result)
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun handleExport(sourcePath: String?, result: MethodChannel.Result) {
+        if (exportResult != null || pickResult != null) {
+            result.error("busy", "A file operation is already in progress", null)
+            return
+        }
+        try {
+            val source = File(sourcePath ?: "").canonicalFile
+            val parentName = source.parentFile?.name ?: ""
+            if (!source.isFile || source.parentFile?.parentFile != cacheDir.canonicalFile ||
+                (!parentName.startsWith("eizhu-sftp-") && !parentName.startsWith("eizhu-export-"))
+            ) {
+                result.error("source", "Invalid export source", null)
+                return
+            }
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_TITLE, source.name)
+            }
+            exportSource = source
+            exportResult = result
+            startActivityForResult(intent, exportRequestCode)
+        } catch (error: Exception) {
+            exportSource = null
+            exportResult = null
+            result.error("export", "Could not open the file picker", null)
+        }
+    }
+
+    private fun handlePick(result: MethodChannel.Result) {
+        if (exportResult != null || pickResult != null) {
+            result.error("busy", "A file operation is already in progress", null)
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            pickResult = result
+            startActivityForResult(intent, pickRequestCode)
+        } catch (error: Exception) {
+            pickResult = null
+            result.error("pick", "Could not open the file picker", null)
+        }
     }
 
     @Deprecated("The document picker returns through the activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == pickRequestCode) {
+            val result = pickResult ?: return
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                pickResult = null
+                result.success(null)
+                return
+            }
+            Thread {
+                try {
+                    var name = "file"
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                val candidate = cursor.getString(idx)
+                                if (!candidate.isNullOrBlank()) name = File(candidate).name
+                            }
+                        }
+                    }
+                    val tempDir = File(cacheDir, "eizhu-import-${UUID.randomUUID()}").apply { mkdirs() }
+                    val dest = File(tempDir, name)
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("No input stream")
+                    runOnUiThread {
+                        pickResult = null
+                        result.success(mapOf("path" to dest.absolutePath, "name" to name))
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        pickResult = null
+                        result.error("pick", "Could not read selected file", null)
+                    }
+                }
+            }.start()
+            return
+        }
         if (requestCode != exportRequestCode) return
         val result = exportResult ?: return
         val source = exportSource

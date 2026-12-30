@@ -149,12 +149,19 @@ class EzTextField extends StatelessWidget {
     required bool hidden,
     Widget? toggle,
   }) {
+    final bool disableAssist = sensitive || obscure || mono;
     Widget field = TextFormField(
       controller: controller,
       obscureText: hidden,
-      autocorrect: !sensitive && !obscure,
-      enableSuggestions: !sensitive && !obscure,
-      enableIMEPersonalizedLearning: !sensitive && !obscure,
+      autocorrect: !disableAssist,
+      enableSuggestions: !disableAssist,
+      enableIMEPersonalizedLearning: !disableAssist,
+      smartDashesType: disableAssist
+          ? SmartDashesType.disabled
+          : SmartDashesType.enabled,
+      smartQuotesType: disableAssist
+          ? SmartQuotesType.disabled
+          : SmartQuotesType.enabled,
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       validator: validator,
@@ -663,6 +670,118 @@ class EzFilterPill extends StatelessWidget {
   }
 }
 
+/// 底部弹层单行操作项（图标 + 标签，支持危险红）。
+class EzSheetAction extends StatelessWidget {
+  const EzSheetAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.subtitle,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? subtitle;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EizhuPalette.of(context);
+    final ext = EizhuExt.of(context);
+    final color = danger ? ext.red : p.fg;
+    return InkWell(
+      borderRadius: BorderRadius.circular(EizhuTokens.radiusMd),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: EizhuTokens.spaceSm,
+          vertical: 14,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: EizhuTokens.spaceMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, color: p.fg4),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一上标签下拉选择框（与 EzTextField 视觉对齐，避免浮动 label 撞边）。
+class EzDropdownField<T> extends StatelessWidget {
+  const EzDropdownField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.hint,
+  });
+
+  final String label;
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EizhuPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EzFieldLabel(label),
+        DropdownButtonFormField<T>(
+          key: ValueKey(value),
+          initialValue: value,
+          items: items,
+          onChanged: onChanged,
+          isDense: true,
+          isExpanded: true,
+          hint: hint == null
+              ? null
+              : Text(
+                  hint!,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: p.fg4),
+                ),
+          icon: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: p.fg4),
+          decoration: const InputDecoration(),
+        ),
+      ],
+    );
+  }
+}
+
 /// 搜索输入（28→36 高、药丸造型，对齐桌面顶栏搜索）。
 class EzSearchField extends StatelessWidget {
   const EzSearchField({super.key, required this.hint, this.onChanged});
@@ -698,6 +817,172 @@ class EzSearchField extends StatelessWidget {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(EizhuTokens.radiusPill),
           borderSide: BorderSide(color: p.border, width: 1.2),
+        ),
+      ),
+    );
+  }
+}
+
+/// 计算配合 [EzEdgeFade] 使用的滚动内容内边距：自动计入顶部状态栏/AppBar 与底部安全区，
+/// 避免外层套 [SafeArea] 导致滚动内容在顶/底边缘被硬裁切。
+EdgeInsets ezFadeScrollPadding(
+  BuildContext context, {
+  double horizontal = EizhuTokens.spaceMd,
+  double top = EizhuTokens.spaceSm,
+  double bottom = EizhuTokens.spaceLg,
+}) {
+  final mq = MediaQuery.paddingOf(context);
+  return EdgeInsets.fromLTRB(
+    horizontal,
+    mq.top + top,
+    horizontal,
+    mq.bottom + bottom,
+  );
+}
+
+/// 页面顶部（AppBar 下方）与底部（安全区/底栏上方）的渐隐遮罩层：
+/// 仅在对应边缘实际存在滚出视口的内容时才按滚动距离平滑显现（0..16px），
+/// 静止在顶部时不会给首张卡片蒙上虚影，滚动时则以柔和渐变替代矩形硬遮挡。
+/// 配合 `Scaffold(extendBodyBehindAppBar: true)` 与 [ezFadeScrollPadding] 使用。
+class EzEdgeFade extends StatefulWidget {
+  const EzEdgeFade({
+    super.key,
+    required this.child,
+    this.topFade = true,
+    this.bottomFade = true,
+    this.topInset,
+    this.bottomInset,
+    this.fadeExtent = 20,
+    this.color,
+  });
+
+  final Widget child;
+  final bool topFade;
+  final bool bottomFade;
+
+  /// 顶部覆盖高度；缺省自动取当前上下文的 `MediaQuery.paddingOf(context).top`
+  ///（在 `Scaffold(extendBodyBehindAppBar: true)` 中即状态栏 + AppBar 高度）。
+  final double? topInset;
+
+  /// 底部安全区覆盖高度；缺省自动取 `MediaQuery.paddingOf(context).bottom`
+  ///（软键盘弹起时 Scaffold 会将其置 0，仅保留细渐隐带）。
+  final double? bottomInset;
+
+  /// 实色到完全透明的渐隐过渡带高度。
+  final double fadeExtent;
+
+  /// 遮罩底色；缺省取 `Theme.of(context).scaffoldBackgroundColor`。
+  final Color? color;
+
+  @override
+  State<EzEdgeFade> createState() => _EzEdgeFadeState();
+}
+
+class _EzEdgeFadeState extends State<EzEdgeFade> {
+  static const double _rampPx = 16;
+
+  double _topOpacity = 0;
+  double _bottomOpacity = 0;
+
+  void _updateMetrics(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.vertical) return;
+    final nextTop = (metrics.pixels / _rampPx).clamp(0.0, 1.0);
+    final nextBottom = (metrics.extentAfter / _rampPx).clamp(0.0, 1.0);
+    if ((nextTop - _topOpacity).abs() > 0.01 ||
+        (nextBottom - _bottomOpacity).abs() > 0.01) {
+      setState(() {
+        _topOpacity = nextTop;
+        _bottomOpacity = nextBottom;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.color ?? Theme.of(context).scaffoldBackgroundColor;
+    final mq = MediaQuery.paddingOf(context);
+    final top = widget.topInset ?? mq.top;
+    final bottom = widget.bottomInset ?? mq.bottom;
+    final fadeExtent = widget.fadeExtent;
+    final topHeight = top + fadeExtent;
+    final bottomHeight = bottom + fadeExtent;
+
+    List<double> stopsFor(double inset, double total) {
+      if (inset <= 0 || total <= 0) return const [0.0, 0.12, 0.52, 1.0];
+      final solidEnd = ((inset - 6).clamp(0.0, total * 0.88)) / total;
+      final mid =
+          ((inset + fadeExtent * 0.42).clamp(0.0, total * 0.96)) / total;
+      return [0.0, solidEnd, mid > solidEnd ? mid : solidEnd, 1.0];
+    }
+
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) {
+        _updateMetrics(n.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          _updateMetrics(n.metrics);
+          return false;
+        },
+        child: Stack(
+          children: [
+            widget.child,
+            if (widget.topFade && topHeight > 0 && _topOpacity > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: topHeight,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: _topOpacity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            bg,
+                            bg.withValues(alpha: 0.96),
+                            bg.withValues(alpha: 0.46),
+                            bg.withValues(alpha: 0),
+                          ],
+                          stops: stopsFor(top, topHeight),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.bottomFade && bottomHeight > 0 && _bottomOpacity > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: bottomHeight,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: _bottomOpacity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            bg,
+                            bg.withValues(alpha: 0.94),
+                            bg.withValues(alpha: 0.42),
+                            bg.withValues(alpha: 0),
+                          ],
+                          stops: stopsFor(bottom, bottomHeight),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
