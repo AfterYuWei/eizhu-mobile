@@ -147,7 +147,7 @@ void main() {
           (ref) => Stream.value([
             _profile('Alpha'),
             _profile('Beta').copyWith(
-              options: '{"proxy":{"type":"jump","jump_profile_id":"Alpha"}}',
+              options: '{"proxy":{"type":"jump","jump_profile_id":""}}',
             ),
           ]),
         ),
@@ -179,7 +179,7 @@ void main() {
     await tester.tap(find.byTooltip('浏览文件'));
     await tester.pumpAndSettle();
     expect(tester.widget<SftpPage>(find.byType(SftpPage)).embedded, isTrue);
-    expect(find.textContaining('移动端暂仅支持直连'), findsOneWidget);
+    expect(find.textContaining('未选择跳板机服务器'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Alpha'));
     await tester.pumpAndSettle();
     expect(
@@ -426,7 +426,7 @@ void main() {
     expect(field.enableSuggestions, isFalse);
   });
 
-  test('SSH 阻止代理或跳板配置回退直连，并接受桌面直连配置', () {
+  test('SSH 接受直连、合法跳板与代理配置，并拦截残缺代理配置', () {
     final profile = _profile('Alpha');
     expect(
       resolveSshAuth(profile.copyWith(options: '{"proxy":{"type":"direct"}}'))
@@ -434,9 +434,25 @@ void main() {
       'ops',
     );
     expect(
-      () => resolveSshAuth(
+      resolveSshAuth(
         profile.copyWith(
           options: '{"proxy":{"type":"jump","jump_profile_id":"Beta"}}',
+        ),
+      ).username,
+      'ops',
+    );
+    expect(
+      () => resolveSshAuth(
+        profile.copyWith(
+          options: '{"proxy":{"type":"jump","jump_profile_id":""}}',
+        ),
+      ),
+      throwsA(isA<SshConnectException>()),
+    );
+    expect(
+      () => resolveSshAuth(
+        profile.copyWith(
+          options: '{"proxy":{"type":"socks5","host":"","port":1080}}',
         ),
       ),
       throwsA(isA<SshConnectException>()),
