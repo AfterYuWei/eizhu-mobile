@@ -23,9 +23,10 @@ class _IosHomeTabBarState extends State<IosHomeTabBar> {
   static const _viewType = 'eizhu/home_tabs';
   MethodChannel? _channel;
 
-  Map<String, Object> get _state => {
+  Map<String, Object> _state({bool includeLabels = false}) => {
     'selectedIndex': widget.selectedIndex,
     'dark': widget.brightness == Brightness.dark,
+    if (includeLabels) 'labels': widget.labels,
   };
 
   void _connect(int id) {
@@ -39,15 +40,25 @@ class _IosHomeTabBarState extends State<IosHomeTabBar> {
           }
         }
       })
-      ..invokeMethod<void>('update', _state);
+      ..invokeMethod<void>('update', _state());
   }
 
   @override
   void didUpdateWidget(IosHomeTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final labelsChanged =
+        oldWidget.labels.length != widget.labels.length ||
+        [
+          for (var i = 0; i < widget.labels.length; i++)
+            oldWidget.labels[i] != widget.labels[i],
+        ].any((changed) => changed);
     if (oldWidget.selectedIndex != widget.selectedIndex ||
-        oldWidget.brightness != widget.brightness) {
-      _channel?.invokeMethod<void>('update', _state);
+        oldWidget.brightness != widget.brightness ||
+        labelsChanged) {
+      _channel?.invokeMethod<void>(
+        'update',
+        _state(includeLabels: labelsChanged),
+      );
     }
   }
 
@@ -57,14 +68,29 @@ class _IosHomeTabBarState extends State<IosHomeTabBar> {
     super.dispose();
   }
 
+  static const double _shadowHeadroom = 32;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 66 + MediaQuery.viewPaddingOf(context).bottom,
-    child: UiKitView(
-      viewType: _viewType,
-      creationParamsCodec: const StandardMessageCodec(),
-      creationParams: {..._state, 'labels': widget.labels},
-      onPlatformViewCreated: _connect,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final barHeight = 56 + MediaQuery.viewPaddingOf(context).bottom;
+    final viewHeight = barHeight + _shadowHeadroom;
+    return SizedBox(
+      height: barHeight,
+      child: OverflowBox(
+        minHeight: viewHeight,
+        maxHeight: viewHeight,
+        alignment: Alignment.bottomCenter,
+        child: UiKitView(
+          viewType: _viewType,
+          creationParamsCodec: const StandardMessageCodec(),
+          creationParams: {
+            ..._state(),
+            'labels': widget.labels,
+            'topInset': _shadowHeadroom,
+          },
+          onPlatformViewCreated: _connect,
+        ),
+      ),
+    );
+  }
 }
