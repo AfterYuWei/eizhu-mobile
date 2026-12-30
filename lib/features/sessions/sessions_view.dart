@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/models/entities.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
+import '../servers/server_icons.dart';
 import '../terminal/session_registry.dart';
 
 /// 会话标签页：记录全部 SSH 会话（连接中/已连接/失败/已断开），点按返回终端。
@@ -17,6 +18,7 @@ class SessionsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pal = EizhuPalette.of(context);
     final sessions = ref.watch(sessionRegistryProvider);
     final profiles =
         ref.watch(profilesProvider).asData?.value ?? const <ProfileEntity>[];
@@ -36,22 +38,44 @@ class SessionsView extends ConsumerWidget {
           : ListView.separated(
               padding: EdgeInsets.fromLTRB(
                 20,
-                8,
+                EizhuTokens.spaceXs,
                 20,
                 EizhuTokens.spaceLg + bottomInset,
               ),
               itemCount: sessions.length,
               separatorBuilder: (_, _) =>
-                  const SizedBox(height: EizhuTokens.spaceXs),
+                  const SizedBox(height: EizhuTokens.spaceSm),
               itemBuilder: (context, index) {
                 final session = sessions[index];
-                final profile = profiles
-                    .where((x) => x.id == session.profileId)
-                    .firstOrNull;
+                final profile =
+                    profiles
+                        .where((x) => x.id == session.profileId)
+                        .firstOrNull ??
+                    session.ephemeralProfile;
                 return EzPanel(
                   padding: EdgeInsets.zero,
+                  radius: EizhuTokens.radiusXl,
                   child: EzListRow(
-                    icon: LucideIcons.terminal,
+                    large: true,
+                    leading: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: pal.elevated,
+                          borderRadius: BorderRadius.circular(
+                            EizhuTokens.radiusLg,
+                          ),
+                        ),
+                        child: Center(
+                          child: serverIcon(
+                            profile?.icon,
+                            size: 20,
+                            color: pal.fg3,
+                          ),
+                        ),
+                      ),
+                    ),
                     title: _displayName(profile, session.profileId),
                     subtitle: profile == null
                         ? null
@@ -74,7 +98,7 @@ class SessionsView extends ConsumerWidget {
                     onLongPress: () =>
                         _openActions(context, ref, session, profile),
                     borderRadius: const BorderRadius.all(
-                      Radius.circular(EizhuTokens.radiusLg),
+                      Radius.circular(EizhuTokens.radiusXl),
                     ),
                   ),
                 );
@@ -88,7 +112,7 @@ class SessionsView extends ConsumerWidget {
     return profile.name.isEmpty ? profile.host : profile.name;
   }
 
-  /// 长按会话卡：操作菜单（返回 / 重连 / 断开并移除）。
+  /// 长按或点击菜单按钮：操作菜单（返回 / 浏览文件 / 重连 / 断开并移除）。
   void _openActions(
     BuildContext context,
     WidgetRef ref,
@@ -109,8 +133,7 @@ class SessionsView extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _sheetAction(
-              sheetContext,
+            EzSheetAction(
               icon: LucideIcons.terminal,
               label: '返回会话',
               onTap: () {
@@ -118,8 +141,16 @@ class SessionsView extends ConsumerWidget {
                 context.go('/terminal/${session.profileId}');
               },
             ),
-            _sheetAction(
-              sheetContext,
+            if (profile != null)
+              EzSheetAction(
+                icon: LucideIcons.folderOpen,
+                label: '浏览文件',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.push('/files/${Uri.encodeComponent(profile.id)}');
+                },
+              ),
+            EzSheetAction(
               icon: LucideIcons.rotateCcw,
               label: '重新连接',
               onTap: () {
@@ -129,8 +160,7 @@ class SessionsView extends ConsumerWidget {
                     .reconnect(session.profileId);
               },
             ),
-            _sheetAction(
-              sheetContext,
+            EzSheetAction(
               icon: LucideIcons.unplug,
               label: '断开并移除',
               danger: true,
@@ -140,41 +170,6 @@ class SessionsView extends ConsumerWidget {
                     .read(sessionRegistryProvider.notifier)
                     .close(session.profileId);
               },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sheetAction(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    bool danger = false,
-  }) {
-    final ext = EizhuExt.of(context);
-    final color = danger ? ext.red : EizhuPalette.of(context).fg;
-    return InkWell(
-      borderRadius: BorderRadius.circular(EizhuTokens.radiusMd),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: EizhuTokens.spaceSm,
-          vertical: 14,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: EizhuTokens.spaceMd),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: color,
-              ),
             ),
           ],
         ),
