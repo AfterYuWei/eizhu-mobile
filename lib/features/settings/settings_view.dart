@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../app/session.dart';
 import '../../app/providers.dart';
+import '../../app/session.dart';
+import '../../core/settings/app_l10n.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/sync/sync_engine.dart';
 import '../../core/ui/widgets.dart';
 import '../common/data_providers.dart';
+import '../terminal/terminal_themes.dart';
 import 'about_page.dart';
 import 'account_page.dart';
 import 'appearance_page.dart';
@@ -45,7 +47,13 @@ class SettingsView extends ConsumerWidget {
         ? syncStatusLabel(phase, pending, conflicts)
         : '未开启';
     final settings = ref.watch(appSettingsProvider);
+    final l10n = AppL10n.of(context, settings.language);
     final ext = EizhuExt.of(context);
+    final termSubtitle = settings.terminalScheme != TerminalColorSchemeId.eizhu
+        ? '${l10n.t('字体大小', 'Font')} ${_fmtSize(settings.terminalFontSize)} · ${settings.terminalScheme.label}'
+        : settings.terminalTheme == TerminalThemePreference.system
+        ? '${l10n.t('字体大小', 'Font')} ${_fmtSize(settings.terminalFontSize)}'
+        : '${l10n.t('字体大小', 'Font')} ${_fmtSize(settings.terminalFontSize)} · ${settings.terminalTheme.label}';
 
     final rowRadius = BorderRadius.circular(EizhuTokens.radiusLg);
 
@@ -80,23 +88,25 @@ class SettingsView extends ConsumerWidget {
         const SizedBox(height: EizhuTokens.spaceSm),
         EzListRow(
           icon: LucideIcons.palette,
-          title: '外观',
-          subtitle: settings.themeModeLabel,
+          title: l10n.t('外观', 'Appearance'),
+          subtitle: settings.language == AppLanguage.zh
+              ? settings.themeModeLabel
+              : '${settings.themeModeLabel} · ${l10n.isEn ? settings.language.enLabel : settings.language.zhLabel}',
           borderRadius: rowRadius,
           onTap: () => push(const AppearancePage()),
         ),
         const SizedBox(height: EizhuTokens.spaceXxs),
         EzListRow(
           icon: LucideIcons.terminal,
-          title: '终端',
-          subtitle: '字体大小 ${_fmtSize(settings.terminalFontSize)}',
+          title: l10n.t('终端', 'Terminal'),
+          subtitle: termSubtitle,
           borderRadius: rowRadius,
           onTap: () => push(const TerminalSettingsPage()),
         ),
         const SizedBox(height: EizhuTokens.spaceXxs),
         EzListRow(
           icon: LucideIcons.refreshCw,
-          title: '云同步',
+          title: l10n.t('云同步', 'Cloud Sync'),
           subtitle: statusLabel,
           borderRadius: rowRadius,
           trailing: conflicts > 0
@@ -107,7 +117,7 @@ class SettingsView extends ConsumerWidget {
         const SizedBox(height: EizhuTokens.spaceXxs),
         EzListRow(
           icon: LucideIcons.info,
-          title: '关于',
+          title: l10n.t('关于', 'About'),
           borderRadius: rowRadius,
           onTap: () => push(const AboutPage()),
         ),
@@ -157,8 +167,9 @@ class _AccountCardState extends State<_AccountCard> {
     final p = EizhuPalette.of(context);
     final scheme = Theme.of(context).colorScheme;
     final email = widget.email;
-    final initial =
-        email != null && email.isNotEmpty ? email[0].toUpperCase() : null;
+    final initial = email != null && email.isNotEmpty
+        ? email[0].toUpperCase()
+        : null;
 
     return AnimatedScale(
       scale: _pressed ? 0.98 : 1,
@@ -194,8 +205,11 @@ class _AccountCardState extends State<_AccountCard> {
                             color: scheme.onPrimary,
                           ),
                         )
-                      : Icon(LucideIcons.userRound,
-                          size: 22, color: scheme.onPrimary),
+                      : Icon(
+                          LucideIcons.userRound,
+                          size: 22,
+                          color: scheme.onPrimary,
+                        ),
                 ),
                 const SizedBox(width: EizhuTokens.spaceSm),
                 Expanded(
@@ -218,8 +232,11 @@ class _AccountCardState extends State<_AccountCard> {
                           'ID · ${widget.userId}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              EizhuTheme.mono(context, size: 11.5, color: p.fg4),
+                          style: EizhuTheme.mono(
+                            context,
+                            size: 11.5,
+                            color: p.fg4,
+                          ),
                         ),
                       ],
                     ],

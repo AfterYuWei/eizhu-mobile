@@ -55,89 +55,123 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   String _friendly(ApiError e) => switch (e.code) {
-        'INVALID_CREDENTIALS' => '邮箱或主密码不正确',
-        'ACCOUNT_DISABLED' => '账号已被禁用，请联系管理员',
-        'EMAIL_NOT_VERIFIED' => '邮箱尚未验证，请先完成邮箱验证',
-        'RATE_LIMITED' => '尝试过于频繁，请稍后再试',
-        'NETWORK' => '网络不可用，请检查连接',
-        _ => e.message,
-      };
+    'INVALID_CREDENTIALS' => '邮箱或主密码不正确',
+    'ACCOUNT_DISABLED' => '账号已被禁用，请联系管理员',
+    'EMAIL_NOT_VERIFIED' => '邮箱尚未验证，请先完成邮箱验证',
+    'RATE_LIMITED' => '尝试过于频繁，请稍后再试',
+    'NETWORK' => '网络不可用，请检查连接',
+    _ => e.message,
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = EizhuPalette.of(context);
+    final canPop = Navigator.of(context).canPop();
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: 58,
-                        height: 58,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
-                          borderRadius: BorderRadius.circular(EizhuTokens.radiusXl),
-                        ),
-                        child: Icon(
-                          LucideIcons.squareTerminal,
-                          size: 27,
-                          color: theme.colorScheme.onPrimary,
+      extendBodyBehindAppBar: canPop,
+      appBar: canPop ? AppBar() : null,
+      body: Builder(
+        builder: (context) => EzEdgeFade(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: ezFadeScrollPadding(
+                context,
+                horizontal: 28,
+                top: 20,
+                bottom: 24,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary,
+                            borderRadius: BorderRadius.circular(
+                              EizhuTokens.radiusXl,
+                            ),
+                          ),
+                          child: Icon(
+                            LucideIcons.squareTerminal,
+                            size: 26,
+                            color: theme.colorScheme.onPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    Text('登录 Eizhu', style: theme.textTheme.displaySmall),
-                    const SizedBox(height: EizhuTokens.spaceXl),
-                    EzTextField(
-                      controller: _email,
-                      label: '邮箱',
-                      mono: true,
-                      prefixIcon: LucideIcons.atSign,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      validator: (v) =>
-                          v == null || v.trim().isEmpty ? '请输入邮箱' : null,
-                      enabled: !_busy,
-                    ),
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    EzTextField(
-                      controller: _password,
-                      label: '主密码',
-                      prefixIcon: LucideIcons.keyRound,
-                      obscure: true,
-                      obscureToggle: true,
-                      autofillHints: const [AutofillHints.password],
-                      onSubmitted: (_) => _submit(),
-                      validator: (v) =>
-                          v == null || v.isEmpty ? '请输入主密码' : null,
-                      enabled: !_busy,
-                    ),
-                    if (_error != null) ...[
                       const SizedBox(height: EizhuTokens.spaceMd),
-                      EzErrorBar(_error!),
+                      Text('登录 Eizhu', style: theme.textTheme.displaySmall),
+                      const SizedBox(height: 6),
+                      Text(
+                        '使用账号与主密码解锁端到端加密云空间',
+                        style: TextStyle(fontSize: 13.5, color: p.fg3),
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceLg),
+                      EzTextField(
+                        controller: _email,
+                        label: '邮箱',
+                        hint: 'name@example.com',
+                        mono: true,
+                        prefixIcon: LucideIcons.atSign,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? '请输入邮箱' : null,
+                        enabled: !_busy,
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceMd),
+                      EzTextField(
+                        controller: _password,
+                        label: '主密码',
+                        hint: '输入主密码',
+                        prefixIcon: LucideIcons.keyRound,
+                        obscure: true,
+                        obscureToggle: true,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _submit(),
+                        validator: (v) =>
+                            v == null || v.isEmpty ? '请输入主密码' : null,
+                        enabled: !_busy,
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: EizhuTokens.spaceMd),
+                        EzErrorBar(_error!),
+                      ],
+                      const SizedBox(height: EizhuTokens.spaceLg),
+                      EzBusyButton(
+                        label: '登录',
+                        busy: _busy,
+                        onPressed: _submit,
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceSm),
+                      TextButton(
+                        onPressed: _busy ? null : () => context.go('/register'),
+                        child: const Text('没有账号？注册新账号'),
+                      ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                if (canPop) {
+                                  Navigator.of(context).pop();
+                                } else {
+                                  context.go('/');
+                                }
+                              },
+                        child: const Text('继续离线使用'),
+                      ),
                     ],
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    EzBusyButton(label: '解锁', busy: _busy, onPressed: _submit),
-                    const SizedBox(height: EizhuTokens.spaceSm),
-                    TextButton(
-                      onPressed: _busy ? null : () => context.go('/register'),
-                      child: const Text('没有账号？注册新账号'),
-                    ),
-                    TextButton(
-                      onPressed: _busy ? null : () => context.go('/'),
-                      child: const Text('继续离线使用'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

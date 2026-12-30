@@ -145,14 +145,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     try {
       await action();
     } on ApiError catch (e) {
-      setState(() => _error = switch (e.code) {
-            'INVALID_EMAIL_CODE' => '验证码不正确或已过期',
-            'ACCOUNT_SETUP_REQUIRED' => '管理后台尚未完成首次安装',
-            'RATE_LIMITED' => '操作过于频繁，请稍后再试',
-            'INVALID_CREDENTIALS' => '凭据无效',
-            'NETWORK' => '网络不可用，请检查连接',
-            _ => e.message,
-          });
+      setState(
+        () => _error = switch (e.code) {
+          'INVALID_EMAIL_CODE' => '验证码不正确或已过期',
+          'ACCOUNT_SETUP_REQUIRED' => '管理后台尚未完成首次安装',
+          'RATE_LIMITED' => '操作过于频繁，请稍后再试',
+          'INVALID_CREDENTIALS' => '凭据无效',
+          'NETWORK' => '网络不可用，请检查连接',
+          _ => e.message,
+        },
+      );
     } catch (e) {
       setState(() => _error = '操作失败：$e');
     } finally {
@@ -163,143 +165,244 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   @override
   Widget build(BuildContext context) {
     final p = EizhuPalette.of(context);
+    final canPop = Navigator.of(context).canPop();
+    final pwd = _password.text;
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('注册新账号')),
-      body: SafeArea(
-        child: Center(
+      body: Builder(
+        builder: (context) => EzEdgeFade(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 步骤条：已过/当前为强调色，未到为发丝灰。
-                  Row(
-                    children: [
-                      for (var i = 0; i < 3; i++)
-                        Expanded(
-                          child: Container(
-                            height: 3,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: i <= _step ? p.accent : p.hover,
-                              borderRadius: BorderRadius.circular(2),
+            padding: ezFadeScrollPadding(
+              context,
+              horizontal: 28,
+              top: 12,
+              bottom: 28,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 步骤条：已过/当前为强调色，未到为发丝灰。
+                    Row(
+                      children: [
+                        for (var i = 0; i < 3; i++)
+                          Expanded(
+                            child: Container(
+                              height: 3,
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              decoration: BoxDecoration(
+                                color: i <= _step ? p.accent : p.hover,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: EizhuTokens.spaceLg),
-                  if (_step == 0) ...[
-                    Text('输入邮箱，我们将发送验证码',
-                        style: Theme.of(context).textTheme.bodyLarge),
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    EzTextField(
-                      controller: _email,
-                      label: '邮箱',
-                      mono: true,
-                      prefixIcon: LucideIcons.atSign,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      onSubmitted: (_) => _sendCode(),
-                      enabled: !_busy,
+                      ],
                     ),
-                  ],
-                  if (_step == 1) ...[
-                    Text('验证码已发送至 ${_email.text.trim()}',
-                        style: Theme.of(context).textTheme.bodyLarge),
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    TextFormField(
-                      controller: _code,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      textAlign: TextAlign.center,
-                      enabled: !_busy,
-                      style: EizhuTheme.mono(context,
-                          size: 22, weight: FontWeight.w600, color: p.fg),
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintStyle: TextStyle(color: p.fg5),
-                        hintText: '······',
-                      ).copyWith(
-                        // 字距拉开的大号验证码输入（桌面 0.24em）。
-                        contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    const SizedBox(height: EizhuTokens.spaceLg),
+                    if (_step == 0) ...[
+                      Text(
+                        '输入邮箱，我们将发送验证码',
+                        style: Theme.of(context).textTheme.bodyLarge,
                       ),
+                      const SizedBox(height: EizhuTokens.spaceMd),
+                      EzTextField(
+                        controller: _email,
+                        label: '邮箱',
+                        hint: 'name@example.com',
+                        mono: true,
+                        prefixIcon: LucideIcons.atSign,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.email],
+                        onSubmitted: (_) => _sendCode(),
+                        enabled: !_busy,
+                      ),
+                    ],
+                    if (_step == 1) ...[
+                      Text(
+                        '验证码已发送至 ${_email.text.trim()}',
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceMd),
+                      TextFormField(
+                        controller: _code,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        textAlign: TextAlign.center,
+                        enabled: !_busy,
+                        style: EizhuTheme.mono(
+                          context,
+                          size: 22,
+                          weight: FontWeight.w600,
+                          color: p.fg,
+                        ),
+                        decoration:
+                            InputDecoration(
+                              counterText: '',
+                              hintStyle: TextStyle(color: p.fg5),
+                              hintText: '······',
+                            ).copyWith(
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                              ),
+                            ),
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceXs),
+                      Align(
+                        alignment: Alignment.center,
+                        child: TextButton(
+                          onPressed: (_busy || _cooldown > 0)
+                              ? null
+                              : _sendCode,
+                          child: Text(
+                            _cooldown > 0 ? '重新发送（${_cooldown}s）' : '重新发送验证码',
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (_step == 2) ...[
+                      Text(
+                        '设置主密码',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '主密码用于加密你的全部数据，服务器无法存储或找回。'
+                        '忘记主密码将无法解密云端数据。',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceMd),
+                      EzTextField(
+                        controller: _password,
+                        label: '主密码',
+                        hint: '8–128 位，包含大小写、数字与符号',
+                        obscure: true,
+                        obscureToggle: true,
+                        onChanged: (_) => setState(() {}),
+                        enabled: !_busy,
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceXs),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _PolicyTag(
+                            '8+ 位',
+                            met: pwd.length >= 8 && pwd.length <= 128,
+                          ),
+                          _PolicyTag(
+                            '大写字母',
+                            met: pwd.contains(RegExp(r'[A-Z]')),
+                          ),
+                          _PolicyTag(
+                            '小写字母',
+                            met: pwd.contains(RegExp(r'[a-z]')),
+                          ),
+                          _PolicyTag('数字', met: pwd.contains(RegExp(r'[0-9]'))),
+                          _PolicyTag(
+                            '符号',
+                            met: pwd.contains(RegExp(r'[^A-Za-z0-9]')),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: EizhuTokens.spaceSm),
+                      EzTextField(
+                        controller: _confirm,
+                        label: '确认主密码',
+                        hint: '再次输入主密码',
+                        obscure: true,
+                        obscureToggle: true,
+                        onSubmitted: (_) => _createAccount(),
+                        enabled: !_busy,
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: EizhuTokens.spaceMd),
+                      EzErrorBar(_error!),
+                    ],
+                    const SizedBox(height: EizhuTokens.spaceLg),
+                    EzBusyButton(
+                      label: switch (_step) {
+                        0 => '发送验证码',
+                        1 => '验证',
+                        _ => '创建账号',
+                      },
+                      busy: _busy,
+                      onPressed: _busy
+                          ? null
+                          : switch (_step) {
+                              0 => _sendCode,
+                              1 => _verifyCode,
+                              _ => _createAccount,
+                            },
                     ),
                     const SizedBox(height: EizhuTokens.spaceXs),
-                    Align(
-                      alignment: Alignment.center,
-                      child: TextButton(
-                        onPressed:
-                            (_busy || _cooldown > 0) ? null : _sendCode,
-                        child: Text(_cooldown > 0
-                            ? '重新发送（${_cooldown}s）'
-                            : '重新发送验证码'),
+                    if (_step == 0)
+                      TextButton(
+                        onPressed: _busy ? null : () => context.go('/login'),
+                        child: const Text('已有账号？返回登录'),
                       ),
-                    ),
-                  ],
-                  if (_step == 2) ...[
-                    Text('设置主密码',
-                        style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 4),
-                    Text(
-                      '主密码用于加密你的全部数据，服务器无法存储或找回。'
-                      '忘记主密码将无法解密云端数据。',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    EzTextField(
-                      controller: _password,
-                      label: '主密码（8–128 位，含大小写/数字/符号）',
-                      obscure: true,
-                      obscureToggle: true,
-                      enabled: !_busy,
-                    ),
-                    const SizedBox(height: EizhuTokens.spaceSm),
-                    EzTextField(
-                      controller: _confirm,
-                      label: '确认主密码',
-                      obscure: true,
-                      obscureToggle: true,
-                      onSubmitted: (_) => _createAccount(),
-                      enabled: !_busy,
-                    ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: EizhuTokens.spaceMd),
-                    EzErrorBar(_error!),
-                  ],
-                  const SizedBox(height: EizhuTokens.spaceMd),
-                  EzBusyButton(
-                    label: switch (_step) {
-                      0 => '发送验证码',
-                      1 => '验证',
-                      _ => '创建账号',
-                    },
-                    busy: _busy,
-                    onPressed: _busy
-                        ? null
-                        : switch (_step) {
-                            0 => _sendCode,
-                            1 => _verifyCode,
-                            _ => _createAccount,
-                          },
-                  ),
-                  if (_step == 0)
                     TextButton(
-                      onPressed: _busy ? null : () => context.go('/login'),
-                      child: const Text('已有账号？返回登录'),
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              if (canPop) {
+                                Navigator.of(context).pop();
+                              } else {
+                                context.go('/');
+                              }
+                            },
+                      child: const Text('继续离线使用'),
                     ),
-                  TextButton(
-                    onPressed: _busy ? null : () => context.go('/'),
-                    child: const Text('继续离线使用'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PolicyTag extends StatelessWidget {
+  const _PolicyTag(this.label, {required this.met});
+
+  final String label;
+  final bool met;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EizhuPalette.of(context);
+    final ext = EizhuExt.of(context);
+    final color = met ? ext.green : p.fg4;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: met ? ext.greenBg : p.elevated,
+        borderRadius: BorderRadius.circular(EizhuTokens.radiusPill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            met ? LucideIcons.check : LucideIcons.circle,
+            size: 11,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }

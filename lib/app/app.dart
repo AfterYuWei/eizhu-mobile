@@ -17,14 +17,15 @@ class EizhuApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
-    final themeMode = ref.watch(appSettingsProvider).themeMode;
+    final settings = ref.watch(appSettingsProvider);
     final loaded = ref.watch(sessionControllerProvider.select((s) => s.loaded));
     return MaterialApp.router(
       title: 'Eizhu',
       debugShowCheckedModeBanner: false,
+      locale: settings.language.locale,
       theme: EizhuTheme.light(),
       darkTheme: EizhuTheme.dark(),
-      themeMode: themeMode,
+      themeMode: settings.themeMode,
       routerConfig: router,
       builder: (context, child) {
         if (loaded &&

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/terminal/terminal_themes.dart';
 import '../update/app_updates.dart';
 
 /// 终端字体大小预设（设置页选择列表）。
@@ -16,15 +17,46 @@ const List<double> kTerminalFontSizeChoices = [
   18,
 ];
 
+/// 终端配色偏好（独立于应用整体深浅外观；仅在 Eizhu 默认配色方案时生效）。
+enum TerminalThemePreference {
+  system('跟随外观'),
+  dark('始终深色'),
+  light('始终浅色');
+
+  const TerminalThemePreference(this.label);
+  final String label;
+}
+
+/// 界面语言偏好（支持自动跟随系统、简体中文、English）。
+enum AppLanguage {
+  system('自动', 'Auto', null),
+  zh('简体中文', '简体中文', Locale('zh')),
+  en('English', 'English', Locale('en'));
+
+  const AppLanguage(this.zhLabel, this.enLabel, this.locale);
+
+  final String zhLabel;
+  final String enLabel;
+  final Locale? locale;
+}
+
 /// 本地应用设置（仅存本机 SharedPreferences，不参与云同步）。
 class AppSettings {
   final ThemeMode themeMode;
   final double terminalFontSize;
+  final TerminalThemePreference terminalTheme;
+  final TerminalColorSchemeId terminalScheme;
+  final bool autoReconnect;
+  final AppLanguage language;
   final AppUpdateChannel updateChannel;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
     this.terminalFontSize = defaultTerminalFontSize,
+    this.terminalTheme = TerminalThemePreference.system,
+    this.terminalScheme = TerminalColorSchemeId.eizhu,
+    this.autoReconnect = true,
+    this.language = AppLanguage.zh,
     this.updateChannel = AppUpdateChannel.stable,
   });
 
@@ -42,11 +74,19 @@ class AppSettings {
   AppSettings copyWith({
     ThemeMode? themeMode,
     double? terminalFontSize,
+    TerminalThemePreference? terminalTheme,
+    TerminalColorSchemeId? terminalScheme,
+    bool? autoReconnect,
+    AppLanguage? language,
     AppUpdateChannel? updateChannel,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       terminalFontSize: terminalFontSize ?? this.terminalFontSize,
+      terminalTheme: terminalTheme ?? this.terminalTheme,
+      terminalScheme: terminalScheme ?? this.terminalScheme,
+      autoReconnect: autoReconnect ?? this.autoReconnect,
+      language: language ?? this.language,
       updateChannel: updateChannel ?? this.updateChannel,
     );
   }
@@ -56,6 +96,10 @@ class AppSettings {
 class AppSettingsController extends Notifier<AppSettings> {
   static const _kThemeMode = 'app.themeMode';
   static const _kTerminalFontSize = 'app.terminalFontSize';
+  static const _kTerminalTheme = 'app.terminalTheme';
+  static const _kTerminalScheme = 'app.terminalScheme';
+  static const _kAutoReconnect = 'app.autoReconnect';
+  static const _kLanguage = 'app.language';
   static const _kUpdateChannel = 'app.updateChannel';
 
   SharedPreferences? _prefs;
@@ -71,10 +115,13 @@ class AppSettingsController extends Notifier<AppSettings> {
 
   Future<void> _load() async {
     final prefs = _prefs ??= await SharedPreferences.getInstance();
-    // 异步间隙后 provider 可能已被重建/销毁（如测试或热重载），不再回写。
     if (!ref.mounted) return;
     final modeIndex = prefs.getInt(_kThemeMode);
     final size = prefs.getDouble(_kTerminalFontSize);
+    final termThemeIndex = prefs.getInt(_kTerminalTheme);
+    final schemeName = prefs.getString(_kTerminalScheme);
+    final autoReconnect = prefs.getBool(_kAutoReconnect);
+    final langName = prefs.getString(_kLanguage);
     state = AppSettings(
       themeMode:
           modeIndex != null &&
@@ -83,6 +130,21 @@ class AppSettingsController extends Notifier<AppSettings> {
           ? ThemeMode.values[modeIndex]
           : state.themeMode,
       terminalFontSize: size ?? state.terminalFontSize,
+      terminalTheme:
+          termThemeIndex != null &&
+              termThemeIndex >= 0 &&
+              termThemeIndex < TerminalThemePreference.values.length
+          ? TerminalThemePreference.values[termThemeIndex]
+          : state.terminalTheme,
+      terminalScheme:
+          TerminalColorSchemeId.values
+              .where((s) => s.name == schemeName)
+              .firstOrNull ??
+          state.terminalScheme,
+      autoReconnect: autoReconnect ?? state.autoReconnect,
+      language:
+          AppLanguage.values.where((l) => l.name == langName).firstOrNull ??
+          state.language,
       updateChannel:
           prefs.getString(_kUpdateChannel) == AppUpdateChannel.preview.name
           ? AppUpdateChannel.preview
@@ -100,6 +162,30 @@ class AppSettingsController extends Notifier<AppSettings> {
     state = state.copyWith(terminalFontSize: size);
     final prefs = _prefs ??= await SharedPreferences.getInstance();
     await prefs.setDouble(_kTerminalFontSize, size);
+  }
+
+  Future<void> setTerminalTheme(TerminalThemePreference pref) async {
+    state = state.copyWith(terminalTheme: pref);
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.setInt(_kTerminalTheme, pref.index);
+  }
+
+  Future<void> setTerminalScheme(TerminalColorSchemeId scheme) async {
+    state = state.copyWith(terminalScheme: scheme);
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.setString(_kTerminalScheme, scheme.name);
+  }
+
+  Future<void> setAutoReconnect(bool enabled) async {
+    state = state.copyWith(autoReconnect: enabled);
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.setBool(_kAutoReconnect, enabled);
+  }
+
+  Future<void> setLanguage(AppLanguage language) async {
+    state = state.copyWith(language: language);
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.setString(_kLanguage, language.name);
   }
 
   Future<bool> setUpdateChannel(AppUpdateChannel channel) async {

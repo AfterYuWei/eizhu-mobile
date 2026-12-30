@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/settings/app_l10n.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/ui/widgets.dart';
 
@@ -13,58 +14,136 @@ class AppearancePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
+    final l10n = AppL10n.of(context, settings.language);
     final p = EizhuPalette.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('外观')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(EizhuTokens.spaceMd),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: EizhuTokens.spaceXs,
-                vertical: EizhuTokens.spaceSm,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(title: Text(l10n.t('外观', 'Appearance'))),
+      body: Builder(
+        builder: (context) => EzEdgeFade(
+          child: ListView(
+            padding: ezFadeScrollPadding(context),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: EizhuTokens.spaceXs,
+                  vertical: EizhuTokens.spaceSm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.t('主题', 'Theme'),
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w500,
+                        color: p.fg,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.t('选择界面配色方案，点卡片即时生效', 'Choose interface theme'),
+                      style: TextStyle(fontSize: 12.5, color: p.fg4),
+                    ),
+                  ],
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: EizhuTokens.spaceSm),
+              Row(
                 children: [
-                  Text(
-                    '主题',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w500,
-                      color: p.fg,
+                  for (final mode in ThemeMode.values) ...[
+                    Expanded(
+                      child: _ThemeCard(
+                        mode: mode,
+                        selected: settings.themeMode == mode,
+                        onTap: () => ref
+                            .read(appSettingsProvider.notifier)
+                            .setThemeMode(mode),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '选择界面配色方案，点卡片即时生效',
-                    style: TextStyle(fontSize: 12.5, color: p.fg4),
-                  ),
+                    if (mode != ThemeMode.values.last)
+                      const SizedBox(width: EizhuTokens.spaceSm),
+                  ],
                 ],
               ),
-            ),
-            const SizedBox(height: EizhuTokens.spaceSm),
-            Row(
-              children: [
-                for (final mode in ThemeMode.values) ...[
-                  Expanded(
-                    child: _ThemeCard(
-                      mode: mode,
-                      selected: settings.themeMode == mode,
-                      onTap: () => ref
-                          .read(appSettingsProvider.notifier)
-                          .setThemeMode(mode),
+              const SizedBox(height: EizhuTokens.spaceLg),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: EizhuTokens.spaceXs,
+                  vertical: EizhuTokens.spaceXs,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.t('语言', 'Language'),
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w500,
+                        color: p.fg,
+                      ),
                     ),
-                  ),
-                  if (mode != ThemeMode.values.last)
-                    const SizedBox(width: EizhuTokens.spaceSm),
-                ],
-              ],
-            ),
-          ],
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.t(
+                        '切换界面显示语言（中文 / English）',
+                        'Switch display language',
+                      ),
+                      style: TextStyle(fontSize: 12.5, color: p.fg4),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: EizhuTokens.spaceXs),
+              EzPanel(
+                radius: EizhuTokens.radiusXl,
+                padding: const EdgeInsets.all(EizhuTokens.spaceSm),
+                child: Row(
+                  children: [
+                    for (final lang in AppLanguage.values) ...[
+                      Expanded(
+                        child: Material(
+                          color: settings.language == lang
+                              ? Theme.of(context).colorScheme.primary
+                              : p.elevated,
+                          borderRadius: BorderRadius.circular(
+                            EizhuTokens.radiusMd,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              EizhuTokens.radiusMd,
+                            ),
+                            onTap: () => ref
+                                .read(appSettingsProvider.notifier)
+                                .setLanguage(lang),
+                            child: Container(
+                              height: 38,
+                              alignment: Alignment.center,
+                              child: Text(
+                                l10n.isEn ? lang.enLabel : lang.zhLabel,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: settings.language == lang
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: settings.language == lang
+                                      ? Theme.of(context).colorScheme.onPrimary
+                                      : p.fg2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (lang != AppLanguage.values.last)
+                        const SizedBox(width: EizhuTokens.spaceXs),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -117,11 +196,11 @@ class _ThemeCard extends StatelessWidget {
                   ThemeMode.light => _mockScreen(EizhuPalette.light),
                   ThemeMode.dark => _mockScreen(EizhuPalette.dark),
                   ThemeMode.system => Row(
-                      children: [
-                        Expanded(child: _mockScreen(EizhuPalette.light)),
-                        Expanded(child: _mockScreen(EizhuPalette.dark)),
-                      ],
-                    ),
+                    children: [
+                      Expanded(child: _mockScreen(EizhuPalette.light)),
+                      Expanded(child: _mockScreen(EizhuPalette.dark)),
+                    ],
+                  ),
                 },
               ),
             ),
@@ -179,16 +258,16 @@ class _ThemeCard extends StatelessWidget {
   }
 
   static Widget _bar(double widthFactor, Color color) => Align(
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: widthFactor,
-          child: Container(
-            height: 4,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
+    alignment: Alignment.centerLeft,
+    child: FractionallySizedBox(
+      widthFactor: widthFactor,
+      child: Container(
+        height: 4,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(2),
         ),
-      );
+      ),
+    ),
+  );
 }

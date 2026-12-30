@@ -77,74 +77,126 @@ class _AboutPageState extends ConsumerState<AboutPage> {
       appSettingsProvider.select((s) => s.updateChannel),
     );
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(title: const Text('关于')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.all(EizhuTokens.spaceMd),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: EizhuTokens.spaceXs,
-                vertical: EizhuTokens.spaceSm,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Eizhu Mobile',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: p.fg,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '跨平台 SSH 客户端',
-                    style: TextStyle(fontSize: 12.5, color: p.fg4),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: EizhuTokens.spaceLg),
-            const SettingsFieldRow(title: '版本', trailing: _VersionBadge()),
-            if (defaultTargetPlatform == TargetPlatform.android) ...[
-              SettingsFieldRow(
-                title: '更新通道',
-                trailing: DropdownButtonHideUnderline(
-                  child: DropdownButton<AppUpdateChannel>(
-                    value: channel,
-                    items: [
-                      for (final option in AppUpdateChannel.values)
-                        DropdownMenuItem(
-                          value: option,
-                          child: Text(option.label),
+      body: Builder(
+        builder: (context) => EzEdgeFade(
+          child: ListView(
+            padding: ezFadeScrollPadding(context),
+            children: [
+              EzPanel(
+                radius: EizhuTokens.radiusXl,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primary,
+                        borderRadius: BorderRadius.circular(
+                          EizhuTokens.radiusLg,
                         ),
-                    ],
-                    onChanged: _checking ? null : _changeUpdateChannel,
-                  ),
+                      ),
+                      child: Icon(
+                        LucideIcons.squareTerminal,
+                        size: 22,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: EizhuTokens.spaceSm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Eizhu Mobile',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: p.fg,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '端到端加密跨平台 SSH 客户端',
+                            style: TextStyle(fontSize: 12.5, color: p.fg4),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              SettingsFieldRow(
-                title: '检查更新',
-                onTap: _checking ? null : _checkForUpdates,
-                trailing: _checking
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(LucideIcons.chevronRight, size: 16, color: p.fg5),
+              const SizedBox(height: EizhuTokens.spaceMd),
+              EzPanel(
+                radius: EizhuTokens.radiusXl,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: EizhuTokens.spaceMd,
+                ),
+                child: Column(
+                  children: [
+                    const SettingsFieldRow(
+                      title: '版本',
+                      trailing: _VersionBadge(),
+                    ),
+                    if (defaultTargetPlatform == TargetPlatform.android) ...[
+                      const Divider(),
+                      SettingsFieldRow(
+                        title: '更新通道',
+                        trailing: DropdownButtonHideUnderline(
+                          child: DropdownButton<AppUpdateChannel>(
+                            value: channel,
+                            items: [
+                              for (final option in AppUpdateChannel.values)
+                                DropdownMenuItem(
+                                  value: option,
+                                  child: Text(option.label),
+                                ),
+                            ],
+                            onChanged: _checking ? null : _changeUpdateChannel,
+                          ),
+                        ),
+                      ),
+                      const Divider(),
+                      SettingsFieldRow(
+                        title: '检查更新',
+                        onTap: _checking ? null : _checkForUpdates,
+                        trailing: _checking
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                LucideIcons.chevronRight,
+                                size: 16,
+                                color: p.fg5,
+                              ),
+                      ),
+                    ],
+                    const Divider(),
+                    SettingsFieldRow(
+                      title: '同步协议',
+                      trailing: Text(
+                        'master-v1 · sync v2',
+                        style: EizhuTheme.mono(context, size: 12, color: p.fg4),
+                      ),
+                    ),
+                    const Divider(),
+                    SettingsFieldRow(
+                      title: '加密算法',
+                      trailing: Text(
+                        'Argon2id · AES-256-GCM',
+                        style: EizhuTheme.mono(context, size: 12, color: p.fg4),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
-            SettingsFieldRow(
-              title: '同步协议',
-              trailing: Text(
-                'master-v1 · sync v2',
-                style: EizhuTheme.mono(context, size: 12, color: p.fg4),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
